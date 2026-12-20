@@ -1,0 +1,105 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-fraunces), Georgia, "Times New Roman", serif;
+
+  /* Brand — deep scholarly emerald */
+  --color-brand-50: #eff7f2;
+  --color-brand-100: #d8ecdf;
+  --color-brand-200: #b3d9c5;
+  --color-brand-300: #85bfa4;
+  --color-brand-400: #56a281;
+  --color-brand-500: #358666;
+  --color-brand-600: #14694e;
+  --color-brand-700: #0f5a42;
+  --color-brand-800: #0e4937;
+  --color-brand-900: #0c3b2e;
+  --color-brand-950: #06231b;
+
+  /* Warm paper neutrals */
+  --color-paper: #f6f5f1;
+  --color-cream: #fbfaf7;
+  --color-line: #e6e4dc;
+  --color-ink: #15201b;
+  --color-ink-soft: #46544d;
+
+  --shadow-card: 0 1px 2px rgba(21, 32, 27, 0.05), 0 8px 24px -12px rgba(21, 32, 27, 0.12);
+  --shadow-lift: 0 2px 4px rgba(21, 32, 27, 0.06), 0 20px 44px -16px rgba(21, 32, 27, 0.2);
+  --shadow-panel: 0 24px 70px -24px rgba(6, 35, 27, 0.35);
+
+  --animate-fade-up: fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade-in: fade-in 0.5s ease both;
+  --animate-scale-in: scale-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-float: float 7s ease-in-out infinite;
+  --animate-dot-bounce: dot-bounce 1.2s ease-in-out infinite;
+
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(22px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes scale-in {
+    from { opacity: 0; transform: scale(0.96) translateY(8px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); }
+  }
+  @keyframes dot-bounce {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+    30% { transform: translateY(-4px); opacity: 1; }
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--color-brand-200);
+  color: var(--color-brand-950);
+}
+
+/* Subtle dot texture (decorative, no color gradients) */
+.bg-dots {
+  background-image: radial-gradient(rgba(21, 32, 27, 0.13) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+.bg-dots-light {
+  background-image: radial-gradient(rgba(251, 250, 247, 0.14) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Thin scrollbars for panels */
+.scroll-slim {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(21, 32, 27, 0.22) transparent;
+}
+.scroll-slim::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.scroll-slim::-webkit-scrollbar-thumb {
+  background: rgba(21, 32, 27, 0.18);
+  border-radius: 999px;
+}
+
+/* Focus visibility */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

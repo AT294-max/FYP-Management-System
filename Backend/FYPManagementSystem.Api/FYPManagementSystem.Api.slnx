@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="FYPManagementSystem.Api/FYPManagementSystem.Api.csproj" />
+  <Project Path="FYPManagementSystem.Api.Tests/FYPManagementSystem.Api.Tests.csproj" />
+</Solution>

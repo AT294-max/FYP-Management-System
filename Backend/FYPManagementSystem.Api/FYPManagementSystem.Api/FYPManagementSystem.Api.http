@@ -1,0 +1,6 @@
+@FYPManagementSystem.Api_HostAddress = http://localhost:5057
+
+GET {{FYPManagementSystem.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

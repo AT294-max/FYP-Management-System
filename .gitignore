@@ -1,0 +1,49 @@
+﻿# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Next.js
+.next/
+out/
+
+# Build outputs
+dist/
+build/
+
+# .NET
+**/bin/
+**/obj/
+
+# IDE and editor files
+.vs/
+.vscode/
+
+# User-specific files
+*.user
+*.suo
+
+# Secret files
+secrets.json
+**/secrets.json
+appsettings.Development.json
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local configuration and secrets
+**/appsettings.Development.json
+**/secrets.json
+.env.local
+.env
+
+# Local uploads and TypeScript cache
+**/App_Data/
+tsconfig.tsbuildinfo
