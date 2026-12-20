@@ -6,13 +6,10 @@ var tests = new (string Name, Func<Task> Run)[]
     ("FypDsaServicesTests.StudentLookupIndex", () => { FypDsaServicesTests.StudentLookupIndex_HandlesEmptySingleDuplicateAndMissing(); return Task.CompletedTask; }),
     ("FypDsaServicesTests.DeadlinePriorityService", () => { FypDsaServicesTests.DeadlinePriorityService_OrdersByEarliestDueDate_WithDeterministicTieBreaker(); return Task.CompletedTask; }),
     ("FypDsaServicesTests.ProjectSortService", () => { FypDsaServicesTests.ProjectSortService_SortsEmptySortedAndReverseByTitleAndCreatedAt(); return Task.CompletedTask; }),
+    ("GeminiAssistantServiceTests.PredefinedExactCaseAndWhitespace", GeminiAssistantServiceTests.AnswerAsync_HandlesExactCaseAndWhitespacePredefinedQuestions),
     ("GeminiAssistantServiceTests.BlocksPromptInjection", GeminiAssistantServiceTests.AnswerAsync_BlocksPromptInjection),
     ("GeminiAssistantServiceTests.UnsupportedQuestionFallback", GeminiAssistantServiceTests.AnswerAsync_ReturnsSafeFallback_WhenQuestionIsUnsupported),
-    ("GeminiAssistantServiceTests.KeywordFallbackWithSources", GeminiAssistantServiceTests.AnswerAsync_UsesKeywordFallbackWithSources_WhenApiKeyAbsent),
-    ("GeminiAssistantServiceTests.HttpFailureFallback", GeminiAssistantServiceTests.AnswerAsync_FallsBackGracefully_WhenGeminiRequestFails),
-    ("GeminiAssistantServiceTests.NoRetryOn400AndHeaderKey", GeminiAssistantServiceTests.AnswerAsync_DoesNotRetryNonTransient400_AndSendsKeyInHeader),
-    ("GeminiAssistantServiceTests.Retries503AndSucceeds", GeminiAssistantServiceTests.AnswerAsync_RetriesTransient503_AndSucceeds),
-    ("GeminiAssistantServiceTests.LiveGeminiIntegration", GeminiAssistantServiceTests.AnswerAsync_LiveGeminiIntegration_WhenApiKeyConfigured),
+    ("GeminiAssistantServiceTests.EmptyAndOversizedValidation", GeminiAssistantServiceTests.AssistantController_RejectsEmptyAndOversizedQuestions),
     ("WorkflowAuthorizationTests.PostgreSqlRolledBackSuite", WorkflowAuthorizationTests.RunAllPostgreSqlRolledBackTestsAsync)
 };
 

@@ -99,7 +99,7 @@ export default function StudentAssistantPage() {
         <Card className="flex flex-col lg:col-span-3">
           <CardHeader
             title="Ask the assistant"
-            subtitle="Authenticated student workspace · server-side AI & keyword grounding"
+            subtitle="Authenticated student workspace · predefined FAQ & approved guideline matching"
           />
           <div className="flex-1 space-y-4 px-5 py-5 sm:px-6">
             {messages.length === 0 ? (
@@ -138,13 +138,13 @@ export default function StudentAssistantPage() {
                       <div className="mt-3 space-y-2 border-t border-line/60 pt-2.5">
                         {msg.fallbackUsed ? (
                           <p className="text-[11px] font-medium text-amber-700">
-                            Answered via deterministic guideline keyword grounding.
+                            No exact match found — showing guidance fallback.
                           </p>
-                        ) : msg.usedAiProvider ? (
+                        ) : (
                           <p className="text-[11px] font-medium text-brand-700">
-                            Answered by Gemini grounded in approved guidelines.
+                            Answered from predefined FAQ &amp; approved guidelines.
                           </p>
-                        ) : null}
+                        )}
                         {msg.sources && msg.sources.length > 0 ? (
                           <div className="flex flex-wrap gap-1.5">
                             {msg.sources.map(src => (

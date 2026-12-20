@@ -151,7 +151,7 @@ public static class WorkflowAuthorizationTests
             {
                 SetUser(controller, s1.UserId, "student");
                 var fullRes = await controller.SendInvitation(group.Id, new SendGroupInvitationRequest(students[2].RegistrationNumber), CancellationToken.None);
-                TestAssert.IsType<BadRequestObjectResult>(fullRes.Result);
+                TestAssert.IsType<ConflictObjectResult>(fullRes.Result);
             }
         }
         finally
