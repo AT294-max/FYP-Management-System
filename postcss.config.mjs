@@ -3,5 +3,5 @@ const postcssConfig = {
     "@tailwindcss/postcss": {},
   },
 };
-
-export default postcssConfig;
+  
+export default postcssConfig;  
