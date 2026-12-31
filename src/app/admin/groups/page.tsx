@@ -125,7 +125,7 @@ export default function GroupsPage() {
         projectTitle: projectTitle.trim() || undefined,
         projectDescription: description.trim() || undefined,
       });
-      toast("success", "Group created", "Group and member profiles were saved to PostgreSQL.");
+      toast("success", "Group created", "Group and member profiles have been saved.");
       setCreateOpen(false);
       setProjectTitle(""); setDescription(""); setStudentIds([]); setStudentFilter(""); setAdvisorId("");
       setReloadKey(key => key + 1);
@@ -176,7 +176,7 @@ export default function GroupsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Groups & proposals</h2>
-          <p className="mt-1 text-sm text-ink-soft">Database-backed group membership and project proposals.</p>
+          <p className="mt-1 text-sm text-ink-soft">Manage student groups, memberships, and project proposals.</p>
         </div>
         <Button onClick={() => { setModalError(null); setCreateOpen(true); }}><Plus className="h-4 w-4" /> Create group</Button>
       </div>

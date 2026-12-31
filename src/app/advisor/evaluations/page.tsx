@@ -166,7 +166,7 @@ export default function AdvisorEvaluationsPage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Evaluations</h2>
-        <p className="mt-1 text-sm text-ink-soft">Score assigned projects against active rubric criteria in PostgreSQL.</p>
+        <p className="mt-1 text-sm text-ink-soft">Score assigned projects against active rubric criteria.</p>
       </div>
 
       <div className="flex items-start gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3.5 text-sm text-sky-900">
@@ -193,7 +193,7 @@ export default function AdvisorEvaluationsPage() {
               action={
                 <Select value={groupId} onChange={e => setGroupId(e.target.value)} className="w-56">
                   {groups.map(group => (
-                    <option key={group.groupId} value={group.groupId}>{group.projectTitle ?? group.groupId}</option>
+                    <option key={group.groupId} value={group.groupId}>{group.projectTitle ?? "Assigned project"}</option>
                   ))}
                 </Select>
               }
@@ -201,7 +201,7 @@ export default function AdvisorEvaluationsPage() {
             {groups.length === 0 ? (
               <div className="p-6"><EmptyState icon={<Award className="h-5 w-5" />} title="No groups assigned" body="You can only evaluate groups assigned to you." /></div>
             ) : rubric.length === 0 ? (
-              <div className="p-6"><EmptyState icon={<Award className="h-5 w-5" />} title="No rubric criteria configured" body="Add active rows to RubricCriteria in PostgreSQL to score projects." /></div>
+              <div className="p-6"><EmptyState icon={<Award className="h-5 w-5" />} title="No rubric criteria configured" body="Contact an administrator to configure active rubric criteria." /></div>
             ) : !selectedGroup?.projectId || groupSubmissions.length === 0 ? (
               <div className="p-6"><EmptyState icon={<Award className="h-5 w-5" />} title="No submissions to evaluate" body="This group needs a project and at least one submission before an evaluation can be recorded." /></div>
             ) : (
@@ -301,7 +301,7 @@ export default function AdvisorEvaluationsPage() {
                   return (
                     <div key={evaluation.id} className="rounded-xl border border-line p-4">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-sm font-semibold text-ink">{group?.projectTitle ?? evaluation.projectId}</p>
+                        <p className="truncate text-sm font-semibold text-ink">{group?.projectTitle ?? "Assigned project"}</p>
                         <StatusBadge status={evaluation.status.toLowerCase()} />
                       </div>
                       <p className="mt-1 font-display text-2xl font-semibold text-ink">

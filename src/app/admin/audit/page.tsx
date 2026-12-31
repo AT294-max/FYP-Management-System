@@ -101,8 +101,8 @@ export default function AuditPage() {
                       ) : <span className="text-ink-soft">System / Unknown actor</span>}
                     </td>
                     <td className={`${tdClass} font-medium`}>{entry.action}</td>
-                    <td className={`${tdClass} font-mono text-xs text-ink-soft`}>
-                      {entry.entityType}{entry.entityId ? ` · ${entry.entityId}` : ""}
+                    <td className={`${tdClass} text-xs font-medium text-ink-soft`}>
+                      {entry.entityType}
                     </td>
                     <td className={`${tdClass} max-w-[360px] text-[13px] leading-snug text-ink-soft`}>{entry.details ?? "—"}</td>
                   </tr>

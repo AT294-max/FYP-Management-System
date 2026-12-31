@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, FlaskConical, GraduationCap } from "lucide-react";
+import { ArrowRight, GraduationCap, ShieldCheck } from "lucide-react";
 
 export function Footer() {
   return (
@@ -13,7 +13,7 @@ export function Footer() {
               Ready to run your FYP semester <em className="italic text-brand-300">properly?</em>
             </h2>
             <p className="mt-2 max-w-lg text-sm leading-relaxed text-brand-200/90">
-              Explore the three role portals with the labelled demo accounts. Every interaction works against realistic mock data.
+              Sign in to the Student, Advisor, or Administrator portal with your registered university or demo account.
             </p>
           </div>
           <Link
@@ -34,11 +34,11 @@ export function Footer() {
               <span className="font-display text-lg font-semibold tracking-tight text-cream">FYP Portal</span>
             </div>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-brand-200/85">
-              A final year project management system for students, advisors, and administrators — built as a DSA lab project.
+              A final year project management system for students, advisors, and administrators.
             </p>
             <p className="mt-5 inline-flex items-center gap-2 rounded-full border border-brand-100/20 bg-brand-900/60 px-3.5 py-1.5 text-[11px] font-medium text-brand-200">
-              <FlaskConical className="h-3.5 w-3.5" />
-              Frontend prototype · realistic mock data · no real accounts
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Role-based access · Versioned submissions · Audited evaluation
             </p>
           </div>
           <nav aria-label="Product">
@@ -58,18 +58,18 @@ export function Footer() {
             </ul>
           </nav>
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-brand-300">Engineering</p>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-brand-300">Platform</p>
             <ul className="mt-4 space-y-2.5 text-sm text-brand-200/85">
-              <li>React · TypeScript · Tailwind</li>
-              <li>ASP.NET Core API (planned)</li>
-              <li>EF Core · PostgreSQL (planned)</li>
+              <li>Next.js · React · TypeScript</li>
+              <li>ASP.NET Core Web API (.NET 10)</li>
+              <li>Entity Framework Core · PostgreSQL</li>
             </ul>
           </div>
         </div>
 
         <div className="flex flex-col items-start justify-between gap-3 border-t border-brand-100/15 pt-8 text-xs text-brand-200/75 sm:flex-row sm:items-center">
-          <p>© 2026 FYP Portal — DSA lab project. All people, groups, and marks shown are fictional demo data.</p>
-          <p>Mock authentication is for demonstration only and is not production security.</p>
+          <p>© 2026 FYP Portal — Final Year Project Management System.</p>
+          <p>Authenticated academic workflows with server-side role authorization.</p>
         </div>
       </div>
     </footer>

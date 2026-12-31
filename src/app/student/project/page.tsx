@@ -51,7 +51,7 @@ export default function ProjectPage() {
         objectives: objectives.trim() || undefined,
         methodology: methodology.trim() || undefined,
       });
-      toast("success", "Project updated", `“${updated.title}” saved to PostgreSQL.`);
+      toast("success", "Project updated", `“${updated.title}” has been updated.`);
       setEditing(null);
       setReloadKey(k => k + 1);
     } catch (reason) {

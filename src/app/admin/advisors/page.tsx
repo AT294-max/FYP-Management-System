@@ -117,7 +117,7 @@ export default function AdvisorsPage() {
         department: advisorDepartment.trim(),
         designation: designation.trim(),
       });
-      toast("success", "Advisor created", `${created.fullName} (${created.designation}) now has a Supabase Auth and PostgreSQL profile.`);
+      toast("success", "Advisor created", `${created.fullName} (${created.designation}) account has been created.`);
       setAddOpen(false);
       setPage(1);
       setReloadKey((key) => key + 1);
@@ -173,7 +173,7 @@ export default function AdvisorsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Advisors</h2>
-          <p className="mt-1 text-sm text-ink-soft">{result?.totalCount ?? "—"} advisor profiles in PostgreSQL</p>
+          <p className="mt-1 text-sm text-ink-soft">{result?.totalCount ?? "—"} registered advisors</p>
         </div>
         <Button onClick={openAddModal}>
           <Plus className="h-4 w-4" /> Add advisor
@@ -288,7 +288,7 @@ export default function AdvisorsPage() {
           <Field label="Email address" required>
             <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="advisor@university.edu" required maxLength={255} />
           </Field>
-          <Field label="Temporary password" required hint="Minimum 6 characters. Used for initial Supabase sign-in.">
+          <Field label="Temporary password" required hint="Minimum 6 characters. Used for initial sign-in.">
             <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••" required minLength={6} maxLength={128} />
           </Field>
           {formError ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{formError}</p> : null}

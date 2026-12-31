@@ -76,7 +76,7 @@ export default function AdvisorSubmissionsPage() {
       <div className="flex flex-wrap items-center gap-3">
         <Select value={groupId} onChange={event => setGroupId(event.target.value)} className="w-64">
           <option value="all">All assigned groups</option>
-          {groups.map(group => <option key={group.groupId} value={group.groupId}>{group.projectTitle ?? group.groupId}</option>)}
+          {groups.map(group => <option key={group.groupId} value={group.groupId}>{group.projectTitle ?? "Assigned group"}</option>)}
         </Select>
       </div>
       {loading ? <p role="status" className="text-sm text-ink-soft">Loading assigned submissions…</p> : null}

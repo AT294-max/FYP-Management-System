@@ -60,7 +60,7 @@ export default function AssignmentsPage() {
     setActionError(null);
     try {
       await assignAdvisor(groupId, advisorId);
-      toast("success", "Advisor assigned", "Assignment history preserved in PostgreSQL.");
+      toast("success", "Advisor assigned", "Advisor assignment has been recorded.");
       setReloadKey(key => key + 1);
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : "Could not assign advisor.");

@@ -114,7 +114,7 @@ export default function SessionsPage() {
         evaluationStartDate: sessionEvalStart || undefined,
         evaluationEndDate: sessionEvalEnd || undefined,
       });
-      toast("success", "Academic session created", `“${created.name}” saved to PostgreSQL.`);
+      toast("success", "Academic session created", `“${created.name}” has been created.`);
       setSessionModalOpen(false);
       setSessionName(""); setSessionStart(""); setSessionEnd("");
       setSessionMinGroup("2"); setSessionMaxGroup("4"); setSessionEvalStart(""); setSessionEvalEnd("");
@@ -198,8 +198,8 @@ export default function SessionsPage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Sessions & milestones</h2>
-          <p className="mt-1 text-sm text-ink-soft">Database-backed academic sessions and project milestones.</p>
+          <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Sessions &amp; Milestones</h2>
+          <p className="mt-1 text-sm text-ink-soft">View academic sessions, important deadlines, and project milestones.</p>
         </div>
         <Button variant="outline" onClick={() => { setSessionError(null); setSessionModalOpen(true); }}>
           <Plus className="h-4 w-4" /> Add academic session
@@ -208,7 +208,7 @@ export default function SessionsPage() {
 
       {/* Academic Sessions */}
       <Card>
-        <CardHeader title="Academic sessions" subtitle={`${sessions.length} session${sessions.length === 1 ? "" : "s"} in PostgreSQL`} />
+        <CardHeader title="Academic sessions" subtitle="Active, upcoming, and archived academic terms" />
         {loading ? <p role="status" className="p-5 text-sm text-ink-soft">Loading sessions…</p> : null}
         {!loading && !error && sessions.length === 0 ? (
           <div className="p-6">
@@ -315,7 +315,7 @@ export default function SessionsPage() {
                     <p className="font-medium text-ink">{milestone.title}</p>
                     <Badge tone={milestone.status === "Completed" ? "brand" : "stone"}>{milestone.status}</Badge>
                   </div>
-                  <p className="text-xs text-ink-soft">{projects.find(project => project.id === milestone.projectId)?.title ?? milestone.projectId} · due {milestone.dueDate}</p>
+                  <p className="text-xs text-ink-soft">{projects.find(project => project.id === milestone.projectId)?.title ?? "Assigned project"} · due {milestone.dueDate}</p>
                   {milestone.description ? <p className="mt-1 text-xs text-ink-soft">{milestone.description}</p> : null}
                 </div>
                 <Select value={milestone.status} onChange={event => void setStatus(milestone, event.target.value as "Pending" | "Completed")} className="w-36">

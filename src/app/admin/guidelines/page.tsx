@@ -61,7 +61,7 @@ export default function GuidelinesPage() {
         contentText: editContent.trim(),
         isActive: editActive,
       });
-      toast("success", "Guideline updated", `“${editTitle.trim()}” saved to PostgreSQL.`);
+      toast("success", "Guideline updated", `“${editTitle.trim()}” has been updated.`);
       setEditor(null);
       setReloadKey(k => k + 1);
     } catch (err) {
@@ -96,7 +96,7 @@ export default function GuidelinesPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Official FYP guidelines</h2>
-          <p className="mt-1 text-sm text-ink-soft">Admin-approved documents stored in PostgreSQL and used to ground the Student Guideline Assistant.</p>
+          <p className="mt-1 text-sm text-ink-soft">Approved academic guidelines and notices for students.</p>
         </div>
         <Button onClick={() => { setFormError(null); setPublisher(true); }}>
           <Plus className="h-4 w-4" /> Publish guideline

@@ -100,7 +100,7 @@ export default function AdvisorMilestonesPage() {
         description: form.description.trim() || undefined,
         dueDate: form.dueDate,
       });
-      toast("success", "Milestone created", "Saved to PostgreSQL for this group's project.");
+      toast("success", "Milestone created", "Added to this group's project.");
       setOpen(false);
       setReloadKey(k => k + 1);
     } catch (err) {
@@ -182,7 +182,7 @@ export default function AdvisorMilestonesPage() {
             onClick={() => setGroupFilter(group.groupId)}
             className={cn("rounded-full border px-4 py-2 text-[13px] font-medium transition", groupFilter === group.groupId ? "border-brand-600 bg-brand-700 text-white" : "border-line bg-white text-ink-soft hover:border-brand-300")}
           >
-            {group.projectTitle ?? group.groupId.slice(0, 8)}
+            {group.projectTitle ?? "Assigned group"}
           </button>
         ))}
       </div>
