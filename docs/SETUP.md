@@ -7,7 +7,7 @@
 - Supabase project (PostgreSQL database + Supabase Auth + optional private Storage bucket)
 - Optional: Google Gemini API key for AI synthesis in the Student Guideline Assistant
 
-## 1. Frontend Configuration (`.env.local`)
+## 1. Frontend Configuration (`.env.local`) 
 
 Copy `.env.example` values for the frontend into `.env.local` (never commit `.env.local`):
 
