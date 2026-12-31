@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.RegularExpressions;
 using FYPManagementSystem.Api.Authorization;
 using FYPManagementSystem.Api.Data;
 using FYPManagementSystem.Api.Dtos;
@@ -18,6 +19,12 @@ public sealed class AdminReadController : ControllerBase
 {
     private const int DefaultPageSize = 20;
     private const int MaximumPageSize = 100;
+
+    // Audit rows written by older versions stored raw ids, e.g. "Assigned advisor <guid> to group <guid>."
+    private static readonly Regex LegacyIdReference = new(
+        @"\b(?<kind>advisor|group|project) (?<id>[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})\b",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     private readonly ApplicationDbContext _dbContext;
 
     public AdminReadController(ApplicationDbContext dbContext)
@@ -356,12 +363,14 @@ public sealed class AdminReadController : ControllerBase
             .Take(pageSize)
             .ToListAsync(cancellationToken);
 
+        var labels = await LoadLegacyLabelsAsync(rows.Select(row => row.Details), cancellationToken);
+
         var items = rows.Select(row => new RecentActivityDto(
             row.Id,
             row.Action,
             row.EntityType,
             row.EntityId,
-            row.Details,
+            ReplaceLegacyIds(row.Details, labels),
             row.CreatedAt,
             row.ActorId.HasValue
                 ? new AuditActorDto(row.ActorId.Value, row.ActorFullName!, row.ActorRole!)
@@ -369,6 +378,63 @@ public sealed class AdminReadController : ControllerBase
 
         return Ok(CreatePage(items, page, pageSize, totalCount));
     }
+
+    /// <summary>Loads readable labels for ids embedded in legacy audit details; stored rows stay unchanged.</summary>
+    private async Task<Dictionary<(string Kind, Guid Id), string>> LoadLegacyLabelsAsync(
+        IEnumerable<string?> details,
+        CancellationToken cancellationToken)
+    {
+        var labels = new Dictionary<(string Kind, Guid Id), string>();
+        var references = details
+            .SelectMany(text => LegacyIdReference.Matches(text ?? string.Empty))
+            .Select(match => (Kind: match.Groups["kind"].Value, Id: Guid.Parse(match.Groups["id"].Value)))
+            .ToLookup(reference => reference.Kind, reference => reference.Id);
+
+        var advisorIds = references["advisor"].Distinct().ToList();
+        if (advisorIds.Count > 0)
+        {
+            var advisors = await _dbContext.Advisors.AsNoTracking()
+                .Where(advisor => advisorIds.Contains(advisor.Id))
+                .Select(advisor => new { advisor.Id, advisor.User.FullName })
+                .ToListAsync(cancellationToken);
+            foreach (var advisor in advisors) labels[("advisor", advisor.Id)] = $"advisor {advisor.FullName}";
+        }
+
+        var groupIds = references["group"].Distinct().ToList();
+        if (groupIds.Count > 0)
+        {
+            var groups = await (
+                from fypGroup in _dbContext.FypGroups.AsNoTracking()
+                join session in _dbContext.AcademicSessions.AsNoTracking() on fypGroup.AcademicSessionId equals session.Id
+                join project in _dbContext.Projects.AsNoTracking() on fypGroup.Id equals project.GroupId into projects
+                from project in projects.DefaultIfEmpty()
+                where groupIds.Contains(fypGroup.Id)
+                select new { fypGroup.Id, SessionName = session.Name, ProjectTitle = project == null ? null : project.Title }
+            ).ToListAsync(cancellationToken);
+            foreach (var group in groups) labels[("group", group.Id)] = $"{group.ProjectTitle ?? "an FYP group"} in {group.SessionName}";
+        }
+
+        var projectIds = references["project"].Distinct().ToList();
+        if (projectIds.Count > 0)
+        {
+            var projects = await _dbContext.Projects.AsNoTracking()
+                .Where(project => projectIds.Contains(project.Id))
+                .Select(project => new { project.Id, project.Title })
+                .ToListAsync(cancellationToken);
+            foreach (var project in projects) labels[("project", project.Id)] = $"project {project.Title}";
+        }
+
+        return labels;
+    }
+
+    private static string? ReplaceLegacyIds(string? details, Dictionary<(string Kind, Guid Id), string> labels) =>
+        details is null
+            ? null
+            : LegacyIdReference.Replace(details, match =>
+            {
+                var kind = match.Groups["kind"].Value;
+                return labels.GetValueOrDefault((kind, Guid.Parse(match.Groups["id"].Value)), $"{kind} (removed)");
+            });
 
     [HttpGet("deadlines")]
     public async Task<ActionResult<PagedResponse<MilestoneDeadlineDto>>> GetMilestoneDeadlines(

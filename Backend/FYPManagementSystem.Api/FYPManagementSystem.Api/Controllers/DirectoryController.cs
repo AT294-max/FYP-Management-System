@@ -273,6 +273,13 @@ public sealed class DirectoryController : ControllerBase
             return BadRequestProblem("Invalid department", "Department is required and must not exceed 150 characters.");
         }
 
+        // Blank means "keep the current password".
+        var changePassword = !string.IsNullOrEmpty(request.NewPassword);
+        if (changePassword && request.NewPassword!.Length is (< 6 or > 128))
+        {
+            return BadRequestProblem("Invalid password", "New password must be between 6 and 128 characters.");
+        }
+
         var student = await _dbContext.Students
             .Include(s => s.User)
             .FirstOrDefaultAsync(s => s.Id == studentId, cancellationToken);
@@ -308,13 +315,27 @@ public sealed class DirectoryController : ControllerBase
             Action = "Updated student",
             EntityType = "Student",
             EntityId = student.Id,
-            Details = $"Updated student {fullName} ({registrationNumber}): {(request.IsActive ? "active" : "inactive")}.",
+            Details = $"Updated student {fullName} ({registrationNumber}): {(request.IsActive ? "active" : "inactive")}{(changePassword ? ", password changed" : "")}.",
             CreatedAt = now
         });
 
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
+            if (changePassword)
+            {
+                // Before commit, so a rejected password rolls back the profile changes too.
+                var authResult = await _supabaseAdmin.UpdatePasswordAsync(student.UserId, request.NewPassword!, cancellationToken);
+                if (!authResult.Succeeded)
+                {
+                    return StatusCode(authResult.StatusCode, new ProblemDetails
+                    {
+                        Title = authResult.ErrorTitle,
+                        Detail = authResult.ErrorDetail,
+                        Status = authResult.StatusCode
+                    });
+                }
+            }
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
@@ -558,6 +579,13 @@ public sealed class DirectoryController : ControllerBase
             return BadRequestProblem("Invalid designation", "Designation is required and must not exceed 100 characters.");
         }
 
+        // Blank means "keep the current password".
+        var changePassword = !string.IsNullOrEmpty(request.NewPassword);
+        if (changePassword && request.NewPassword!.Length is (< 6 or > 128))
+        {
+            return BadRequestProblem("Invalid password", "New password must be between 6 and 128 characters.");
+        }
+
         var advisor = await _dbContext.Advisors
             .Include(a => a.User)
             .FirstOrDefaultAsync(a => a.Id == advisorId, cancellationToken);
@@ -596,13 +624,27 @@ public sealed class DirectoryController : ControllerBase
             Action = "Updated advisor",
             EntityType = "Advisor",
             EntityId = advisor.Id,
-            Details = $"Updated advisor {fullName} ({designation}, {department}): {(request.IsActive ? "active" : "inactive")}.",
+            Details = $"Updated advisor {fullName} ({designation}, {department}): {(request.IsActive ? "active" : "inactive")}{(changePassword ? ", password changed" : "")}.",
             CreatedAt = now
         });
 
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
+            if (changePassword)
+            {
+                // Before commit, so a rejected password rolls back the profile changes too.
+                var authResult = await _supabaseAdmin.UpdatePasswordAsync(advisor.UserId, request.NewPassword!, cancellationToken);
+                if (!authResult.Succeeded)
+                {
+                    return StatusCode(authResult.StatusCode, new ProblemDetails
+                    {
+                        Title = authResult.ErrorTitle,
+                        Detail = authResult.ErrorDetail,
+                        Status = authResult.StatusCode
+                    });
+                }
+            }
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
