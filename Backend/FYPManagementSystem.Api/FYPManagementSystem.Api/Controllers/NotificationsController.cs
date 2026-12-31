@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using FYPManagementSystem.Api.Authorization;
 using FYPManagementSystem.Api.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -9,7 +8,7 @@ namespace FYPManagementSystem.Api.Controllers;
 
 [ApiController]
 [Route("api/notifications")]
-[Authorize(Policy = ActiveUserAuthorization.PolicyName)]
+[Authorize]
 public sealed class NotificationsController : ControllerBase
 {
     private readonly ApplicationDbContext _dbContext;

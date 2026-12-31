@@ -11,7 +11,6 @@ import {
   GraduationCap,
   LayoutDashboard,
   ScrollText,
-  UserCog,
   Users,
 } from "lucide-react";
 import { PortalShell, type NavEntry } from "@/components/portal/shell";
@@ -19,7 +18,6 @@ import { PortalShell, type NavEntry } from "@/components/portal/shell";
 const nav: NavEntry[] = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
   { type: "label", label: "Directory" },
-  { href: "/admin/users", label: "User Management", icon: UserCog },
   { href: "/admin/students", label: "Students", icon: GraduationCap },
   { href: "/admin/advisors", label: "Advisors", icon: Users },
   { type: "label", label: "Academic setup" },

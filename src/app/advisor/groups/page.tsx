@@ -184,7 +184,7 @@ export default function AdvisorGroupsPage() {
               </Card>
 
               <Card className="p-4">
-                <p className="flex items-center gap-2 text-xs text-stone-600"><BookOpen className="h-4 w-4" /> Assigned groups and project progress.</p>
+                <p className="flex items-center gap-2 text-xs text-stone-600"><BookOpen className="h-4 w-4" /> All records shown above are fetched live from PostgreSQL.</p>
               </Card>
             </div>
           ) : null}

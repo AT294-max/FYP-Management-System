@@ -1,5 +1,4 @@
 ﻿
-using FYPManagementSystem.Api.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -8,7 +7,7 @@ namespace FYPManagementSystem.Api.Controllers;
 
 [ApiController]
 [Route("api/auth-test")]
-[Authorize(Policy = ActiveUserAuthorization.PolicyName)]
+[Authorize]
 public class AuthTestController : ControllerBase
 {
     [HttpGet]

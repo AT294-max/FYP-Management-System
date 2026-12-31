@@ -53,7 +53,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true;
     let authEventVersion = 0;
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      console.log("[AUTH EVENT]", {
+  event,
+  userId: nextSession?.user?.id ?? null,
+  loadedUserId: loadedUserIdRef.current,
+});
       authEventVersion += 1;
       if (!active) return;
 
@@ -170,6 +175,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const ready = status !== "loading" && profileStatus !== "loading";
+  useEffect(() => {
+  console.log("[AUTH DEBUG]", {
+    status,
+    profileStatus,
+    profileError,
+    user,
+    ready,
+  });
+}, [status, profileStatus, profileError, user, ready]);
   const value = useMemo(
     () => ({ user, session, status, profileStatus, profileError, ready, signIn, signUp, signOut }),
     [user, session, status, profileStatus, profileError, ready, signIn, signUp, signOut],

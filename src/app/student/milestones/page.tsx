@@ -59,7 +59,7 @@ export default function MilestonesPage() {
           </ol>
         </Card>;
       })}
-      <p className="text-xs text-stone-500">Official academic session deadlines are managed by your coordinator.</p>
+      <p className="text-xs text-stone-500">Official session deadlines are separate from project milestones; no session deadline API is available in this integration.</p>
     </div>
   );
 }

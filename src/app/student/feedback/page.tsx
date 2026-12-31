@@ -46,7 +46,7 @@ export default function FeedbackPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
         <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Advisor feedback</h2>
-        <p className="mt-1 text-sm text-ink-soft">Review decisions and comments from your advisor.</p>
+        <p className="mt-1 text-sm text-ink-soft">Review decisions and comments from your advisor stored in PostgreSQL.</p>
       </div>
 
       <Tabs

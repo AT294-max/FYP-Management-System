@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, GraduationCap } from "lucide-react";
+import { ArrowRight, FlaskConical, GraduationCap } from "lucide-react";
 
 export function Footer() {
   return (
@@ -13,19 +13,19 @@ export function Footer() {
               Ready to run your FYP semester <em className="italic text-brand-300">properly?</em>
             </h2>
             <p className="mt-2 max-w-lg text-sm leading-relaxed text-brand-200/90">
-              Sign in with your university account to access the student, advisor, or administrator portal.
+              Explore the three role portals with the labelled demo accounts. Every interaction works against realistic mock data.
             </p>
           </div>
           <Link
             href="/login"
             className="group inline-flex shrink-0 items-center gap-2.5 rounded-xl bg-cream px-6 py-3.5 text-[15px] font-semibold text-brand-950 transition-all duration-300 hover:-translate-y-0.5 hover:bg-white"
           >
-            Sign in to portal
+            Open the demo portals
             <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
           </Link>
         </div>
 
-        <div className="grid gap-10 py-12 md:grid-cols-[1.4fr_1fr_1fr]">
+        <div className="grid gap-10 py-12 md:grid-cols-[1.2fr_1fr_1fr_1fr]">
           <div>
             <div className="flex items-center gap-2.5">
               <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-800 text-brand-100 ring-1 ring-brand-100/20">
@@ -34,7 +34,11 @@ export function Footer() {
               <span className="font-display text-lg font-semibold tracking-tight text-cream">FYP Portal</span>
             </div>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-brand-200/85">
-              A final year project management system for students, advisors, and administrators.
+              A final year project management system for students, advisors, and administrators — built as a DSA lab project.
+            </p>
+            <p className="mt-5 inline-flex items-center gap-2 rounded-full border border-brand-100/20 bg-brand-900/60 px-3.5 py-1.5 text-[11px] font-medium text-brand-200">
+              <FlaskConical className="h-3.5 w-3.5" />
+              Frontend prototype · realistic mock data · no real accounts
             </p>
           </div>
           <nav aria-label="Product">
@@ -53,11 +57,19 @@ export function Footer() {
               <li><Link className="text-brand-200/85 transition hover:text-cream" href="/login">Administrator portal</Link></li>
             </ul>
           </nav>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-brand-300">Engineering</p>
+            <ul className="mt-4 space-y-2.5 text-sm text-brand-200/85">
+              <li>React · TypeScript · Tailwind</li>
+              <li>ASP.NET Core API (planned)</li>
+              <li>EF Core · PostgreSQL (planned)</li>
+            </ul>
+          </div>
         </div>
 
         <div className="flex flex-col items-start justify-between gap-3 border-t border-brand-100/15 pt-8 text-xs text-brand-200/75 sm:flex-row sm:items-center">
-          <p>© 2026 FYP Portal. Final Year Project Management System.</p>
-          <p>Role-based academic workspace for students, advisors, and administrators.</p>
+          <p>© 2026 FYP Portal — DSA lab project. All people, groups, and marks shown are fictional demo data.</p>
+          <p>Mock authentication is for demonstration only and is not production security.</p>
         </div>
       </div>
     </footer>

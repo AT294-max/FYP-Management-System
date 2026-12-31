@@ -11,7 +11,6 @@ namespace FYPManagementSystem.Api.Controllers;
 
 [ApiController]
 [Route("api")]
-[Authorize(Policy = ActiveUserAuthorization.PolicyName)]
 public sealed class GuidelinesController : ControllerBase
 {
     private readonly ApplicationDbContext _dbContext;
@@ -22,6 +21,7 @@ public sealed class GuidelinesController : ControllerBase
     }
 
     [HttpGet("guidelines")]
+    [Authorize]
     public async Task<ActionResult<IReadOnlyList<GuidelineDto>>> GetActiveGuidelines(CancellationToken cancellationToken)
     {
         var items = await _dbContext.GuidelineDocuments

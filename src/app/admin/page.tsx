@@ -113,9 +113,9 @@ export default function AdminDashboard() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Coordinator overview</h2>
-          <p className="mt-1 text-sm text-ink-soft">Overview of active cohorts, milestone deadlines, and recent activity.</p>
+          <p className="mt-1 text-sm text-ink-soft">Live counts, milestone deadlines, and audit trail from PostgreSQL.</p>
         </div>
-        <Badge tone="brand">System overview</Badge>
+        <Badge tone="brand">Database-backed overview</Badge>
       </div>
 
       {/* Stats */}
@@ -254,7 +254,7 @@ export default function AdminDashboard() {
       <div className="grid gap-6 lg:grid-cols-5">
         {/* Submission status */}
         <Card className="lg:col-span-3">
-          <CardHeader title="Submission pipeline" subtitle="All submitted deliverables by review status" />
+          <CardHeader title="Submission pipeline" subtitle="All deliverables recorded in PostgreSQL, by review status" />
           <div className="px-5 py-5 sm:px-6">
             {summaryLoading ? (
               <p role="status" className="text-sm text-ink-soft">Loading submission pipeline…</p>

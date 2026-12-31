@@ -100,7 +100,7 @@ export default function AdvisorMilestonesPage() {
         description: form.description.trim() || undefined,
         dueDate: form.dueDate,
       });
-      toast("success", "Milestone created", "Added to this group's project.");
+      toast("success", "Milestone created", "Saved to PostgreSQL for this group's project.");
       setOpen(false);
       setReloadKey(k => k + 1);
     } catch (err) {

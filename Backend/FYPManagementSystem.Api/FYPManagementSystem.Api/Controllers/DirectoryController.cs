@@ -289,7 +289,6 @@ public sealed class DirectoryController : ControllerBase
             });
         }
 
-        var previousActive = student.User.IsActive;
         var now = DateTimeOffset.UtcNow;
         student.User.FullName = fullName;
         student.User.IsActive = request.IsActive;
@@ -308,29 +307,12 @@ public sealed class DirectoryController : ControllerBase
             CreatedAt = now
         });
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
-            if (previousActive != request.IsActive)
-            {
-                var authResult = await _supabaseAdmin.SetUserBannedAsync(student.UserId, !request.IsActive, cancellationToken);
-                if (!authResult.Succeeded)
-                {
-                    await transaction.RollbackAsync(CancellationToken.None);
-                    return StatusCode(authResult.StatusCode, new ProblemDetails
-                    {
-                        Title = authResult.ErrorTitle ?? "Authentication status update failed",
-                        Detail = authResult.ErrorDetail ?? "Could not synchronize account status with authentication provider.",
-                        Status = authResult.StatusCode
-                    });
-                }
-            }
-            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
-            await transaction.RollbackAsync(CancellationToken.None);
             return Conflict(new ProblemDetails
             {
                 Title = "Student update conflicts with existing record",
@@ -589,7 +571,6 @@ public sealed class DirectoryController : ControllerBase
             }
         }
 
-        var previousActive = advisor.User.IsActive;
         var now = DateTimeOffset.UtcNow;
         advisor.User.FullName = fullName;
         advisor.User.IsActive = request.IsActive;
@@ -608,25 +589,7 @@ public sealed class DirectoryController : ControllerBase
             CreatedAt = now
         });
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
-
-        if (previousActive != request.IsActive)
-        {
-            var authResult = await _supabaseAdmin.SetUserBannedAsync(advisor.UserId, !request.IsActive, cancellationToken);
-            if (!authResult.Succeeded)
-            {
-                await transaction.RollbackAsync(CancellationToken.None);
-                return StatusCode(authResult.StatusCode, new ProblemDetails
-                {
-                    Title = authResult.ErrorTitle ?? "Authentication status update failed",
-                    Detail = authResult.ErrorDetail ?? "Could not synchronize account status with authentication provider.",
-                    Status = authResult.StatusCode
-                });
-            }
-        }
-
-        await transaction.CommitAsync(cancellationToken);
 
         return Ok(new AdvisorListItemDto(advisor.Id, advisor.User.FullName, advisor.User.Email, advisor.Department, advisor.Designation, advisor.User.IsActive));
     }
