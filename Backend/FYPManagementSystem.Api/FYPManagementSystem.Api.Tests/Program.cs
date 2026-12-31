@@ -10,6 +10,9 @@ var tests = new (string Name, Func<Task> Run)[]
     ("GeminiAssistantServiceTests.BlocksPromptInjection", GeminiAssistantServiceTests.AnswerAsync_BlocksPromptInjection),
     ("GeminiAssistantServiceTests.UnsupportedQuestionFallback", GeminiAssistantServiceTests.AnswerAsync_ReturnsSafeFallback_WhenQuestionIsUnsupported),
     ("GeminiAssistantServiceTests.EmptyAndOversizedValidation", GeminiAssistantServiceTests.AssistantController_RejectsEmptyAndOversizedQuestions),
+    ("AdminUsersControllerTests.SecurityAttributesAndDtos", () => { AdminUsersControllerTests.SecurityAttributesAndDtos_EnforceAdminPolicyRateLimitingAndNoPasswordExposure(); return Task.CompletedTask; }),
+    ("AdminUsersControllerTests.InvalidInputs", AdminUsersControllerTests.InvalidInputs_ReturnBadRequest_WithoutTouchingDatabase),
+    ("AdminUsersControllerTests.PostgreSqlRolledBackSuite", AdminUsersControllerTests.RunPostgreSqlRolledBackTestsAsync),
     ("WorkflowAuthorizationTests.PostgreSqlRolledBackSuite", WorkflowAuthorizationTests.RunAllPostgreSqlRolledBackTestsAsync)
 };
 

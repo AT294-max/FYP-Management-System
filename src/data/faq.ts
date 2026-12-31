@@ -72,10 +72,10 @@ export const faqEntries: FaqEntry[] = [
   },
   {
     id: "faq-10",
-    question: "Is this a live system?",
+    question: "How do I get access to the portal?",
     answer:
-      "This is a frontend prototype running on realistic mock data — no real accounts, uploads, or marks. A production version would be backed by an ASP.NET Core API with server-side authentication and authorization on every request.",
-    keywords: ["demo", "mock", "real", "live", "prototype", "account", "login"],
+      "Accounts for students and advisors are provisioned by the department administrator. Sign in with your registered email address and password to access your role-specific workspace.",
+    keywords: ["account", "login", "access", "sign in", "portal", "register"],
   },
 ];
 

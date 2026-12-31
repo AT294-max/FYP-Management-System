@@ -124,7 +124,7 @@ export default function StudentsPage() {
         registrationNumber: registrationNumber.trim().toUpperCase(),
         department: studentDepartment.trim(),
       });
-      toast("success", "Student created", `${created.fullName} (${created.registrationNumber}) now has a Supabase Auth and PostgreSQL profile.`);
+      toast("success", "Student created", `${created.fullName} (${created.registrationNumber}) account has been created.`);
       setAddOpen(false);
       setPage(1);
       setReloadKey((key) => key + 1);
@@ -180,7 +180,7 @@ export default function StudentsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Students</h2>
-          <p className="mt-1 text-sm text-ink-soft">{result?.totalCount ?? "—"} student profiles in PostgreSQL</p>
+          <p className="mt-1 text-sm text-ink-soft">{result?.totalCount ?? "—"} registered students</p>
         </div>
         <Button onClick={openAddModal}>
           <Plus className="h-4 w-4" /> Add student
@@ -301,7 +301,7 @@ export default function StudentsPage() {
           <Field label="Email address" required>
             <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="student@university.edu" required maxLength={255} />
           </Field>
-          <Field label="Temporary password" required hint="Minimum 6 characters. Used for initial Supabase sign-in.">
+          <Field label="Temporary password" required hint="Minimum 6 characters. Used for initial sign-in.">
             <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••" required minLength={6} maxLength={128} />
           </Field>
           {formError ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{formError}</p> : null}

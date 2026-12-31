@@ -1,6 +1,9 @@
+using System.Security.Claims;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using FYPManagementSystem.Api.Authorization;
@@ -46,12 +49,16 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
     ));
 
 // JWT Authentication
+var supabaseUrl = (builder.Configuration["Supabase:Url"]
+    ?? builder.Configuration["SUPABASE_URL"]
+    ?? "https://fvfvlksfznldbwngmyqn.supabase.co").Trim().TrimEnd('/');
+var supabaseAuthority = $"{supabaseUrl}/auth/v1";
+
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
-        options.Authority =
-            "https://fvfvlksfznldbwngmyqn.supabase.co/auth/v1";
+        options.Authority = supabaseAuthority;
 
         options.Audience = "authenticated";
         options.RequireHttpsMetadata = true;
@@ -60,8 +67,7 @@ builder.Services
             new TokenValidationParameters
             {
                 ValidateIssuer = true,
-                ValidIssuer =
-                    "https://fvfvlksfznldbwngmyqn.supabase.co/auth/v1",
+                ValidIssuer = supabaseAuthority,
 
                 ValidateAudience = true,
                 ValidAudience = "authenticated",
@@ -131,6 +137,7 @@ builder.Services
 builder.Services.AddScoped<IAuthorizationHandler, AdminAuthorizationHandler>();
 builder.Services.AddScoped<IAuthorizationHandler, StudentAuthorizationHandler>();
 builder.Services.AddScoped<IAuthorizationHandler, AdvisorAuthorizationHandler>();
+builder.Services.AddScoped<IAuthorizationHandler, ActiveUserAuthorizationHandler>();
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(AdminAuthorization.PolicyName, policy =>
@@ -147,6 +154,34 @@ builder.Services.AddAuthorization(options =>
     {
         policy.RequireAuthenticatedUser();
         policy.AddRequirements(new AdvisorRequirement());
+    });
+    options.AddPolicy(ActiveUserAuthorization.PolicyName, policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.AddRequirements(new ActiveUserRequirement());
+    });
+});
+
+// Rate limiting for sensitive endpoints
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("sensitive-admin", httpContext =>
+    {
+        var key = httpContext.User.FindFirst("sub")?.Value
+            ?? httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? httpContext.Connection.RemoteIpAddress?.ToString()
+            ?? "anonymous";
+
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: key,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
     });
 });
 
@@ -175,6 +210,7 @@ app.UseCors("ProjectAdvisorsHubFrontend");
 // Authentication must come before authorization
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllers();
 

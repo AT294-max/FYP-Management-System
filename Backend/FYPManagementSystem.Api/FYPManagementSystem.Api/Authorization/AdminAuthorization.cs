@@ -20,9 +20,15 @@ public static class AdvisorAuthorization
     public const string PolicyName = "ApplicationAdvisor";
 }
 
+public static class ActiveUserAuthorization
+{
+    public const string PolicyName = "ActiveApplicationUser";
+}
+
 public sealed class AdminRequirement : IAuthorizationRequirement;
 public sealed class StudentRequirement : IAuthorizationRequirement;
 public sealed class AdvisorRequirement : IAuthorizationRequirement;
+public sealed class ActiveUserRequirement : IAuthorizationRequirement;
 
 public sealed class AdminAuthorizationHandler : AuthorizationHandler<AdminRequirement>
 {
@@ -111,5 +117,37 @@ public sealed class AdvisorAuthorizationHandler : AuthorizationHandler<AdvisorRe
             .AnyAsync(advisor => advisor.UserId == userId && advisor.User.IsActive && advisor.User.Role == "advisor");
 
         if (isActiveAdvisor) context.Succeed(requirement);
+    }
+}
+
+public sealed class ActiveUserAuthorizationHandler : AuthorizationHandler<ActiveUserRequirement>
+{
+    private readonly ApplicationDbContext _dbContext;
+
+    public ActiveUserAuthorizationHandler(ApplicationDbContext dbContext)
+    {
+        _dbContext = dbContext;
+    }
+
+    protected override async Task HandleRequirementAsync(
+        AuthorizationHandlerContext context,
+        ActiveUserRequirement requirement)
+    {
+        var subject = context.User.FindFirst("sub")?.Value
+            ?? context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        if (!Guid.TryParse(subject, out var userId))
+        {
+            return;
+        }
+
+        var isActive = await _dbContext.Users
+            .AsNoTracking()
+            .AnyAsync(user => user.Id == userId && user.IsActive);
+
+        if (isActive)
+        {
+            context.Succeed(requirement);
+        }
     }
 }

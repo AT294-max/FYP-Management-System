@@ -28,7 +28,7 @@ public sealed class EvaluationCorrectionsController : ControllerBase
     }
 
     [HttpPost("evaluations/{evaluationId:guid}/correction-requests")]
-    [Authorize]
+    [Authorize(Policy = ActiveUserAuthorization.PolicyName)]
     public async Task<ActionResult<EvaluationCorrectionDto>> RequestCorrection(
         Guid evaluationId,
         [FromBody] CreateEvaluationCorrectionRequest request,

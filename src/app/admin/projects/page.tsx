@@ -90,7 +90,7 @@ export default function ProjectsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Project oversight</h2>
-          <p className="mt-1 text-sm text-ink-soft">Projects, submissions, and graph-traced lifecycle from PostgreSQL.</p>
+          <p className="mt-1 text-sm text-ink-soft">Monitor project progress, deliverables, and evaluation status.</p>
         </div>
         <SearchInput value={search} onChange={(val) => { setPage(1); setSearch(val); }} placeholder="Search project title or description…" className="sm:w-80" />
       </div>

@@ -114,7 +114,7 @@ export default function SessionsPage() {
         evaluationStartDate: sessionEvalStart || undefined,
         evaluationEndDate: sessionEvalEnd || undefined,
       });
-      toast("success", "Academic session created", `“${created.name}” saved to PostgreSQL.`);
+      toast("success", "Academic session created", `“${created.name}” has been created.`);
       setSessionModalOpen(false);
       setSessionName(""); setSessionStart(""); setSessionEnd("");
       setSessionMinGroup("2"); setSessionMaxGroup("4"); setSessionEvalStart(""); setSessionEvalEnd("");
@@ -198,8 +198,8 @@ export default function SessionsPage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Sessions & milestones</h2>
-          <p className="mt-1 text-sm text-ink-soft">Database-backed academic sessions and project milestones.</p>
+          <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Sessions & Milestones</h2>
+          <p className="mt-1 text-sm text-ink-soft">View academic sessions, important deadlines, and project milestones.</p>
         </div>
         <Button variant="outline" onClick={() => { setSessionError(null); setSessionModalOpen(true); }}>
           <Plus className="h-4 w-4" /> Add academic session
@@ -208,7 +208,7 @@ export default function SessionsPage() {
 
       {/* Academic Sessions */}
       <Card>
-        <CardHeader title="Academic sessions" subtitle={`${sessions.length} session${sessions.length === 1 ? "" : "s"} in PostgreSQL`} />
+        <CardHeader title="Academic sessions" subtitle="Active, upcoming, and archived academic terms" />
         {loading ? <p role="status" className="p-5 text-sm text-ink-soft">Loading sessions…</p> : null}
         {!loading && !error && sessions.length === 0 ? (
           <div className="p-6">
@@ -220,11 +220,11 @@ export default function SessionsPage() {
               <li key={session.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
                 <div>
                   <p className="font-semibold text-ink">{session.name}</p>
-                  <p className="text-xs text-ink-soft">
-                    {session.startDate} → {session.endDate} · Group size {session.minGroupSize ?? 2}–{session.maxGroupSize ?? 4}
+                  <p className="mt-1 text-xs text-ink-soft">
+                    Start date: {new Date(`${session.startDate}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })} · End date: {new Date(`${session.endDate}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })} · Group size: {session.minGroupSize ?? 2}–{session.maxGroupSize ?? 4} · Evaluation window:{" "}
                     {session.evaluationStartDate && session.evaluationEndDate
-                      ? ` · Evaluations ${session.evaluationStartDate} → ${session.evaluationEndDate}`
-                      : " · Evaluation window unrestricted"}
+                      ? `${new Date(`${session.evaluationStartDate}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })} – ${new Date(`${session.evaluationEndDate}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}`
+                      : "Unrestricted"}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
