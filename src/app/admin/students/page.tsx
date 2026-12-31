@@ -37,6 +37,7 @@ export default function StudentsPage() {
   const [editRegNo, setEditRegNo] = useState("");
   const [editDepartment, setEditDepartment] = useState("");
   const [editActive, setEditActive] = useState(true);
+  const [editPassword, setEditPassword] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -88,6 +89,7 @@ export default function StudentsPage() {
     setEditRegNo(student.registrationNumber);
     setEditDepartment(student.department);
     setEditActive(student.isActive);
+    setEditPassword("");
   };
 
   const handleCreateStudent = async (event: React.FormEvent) => {
@@ -134,6 +136,7 @@ export default function StudentsPage() {
         registrationNumber: editRegNo.trim().toUpperCase(),
         department: editDepartment.trim(),
         isActive: editActive,
+        newPassword: editPassword || undefined,
       });
       toast("success", "Student updated", `${updated.fullName} (${updated.registrationNumber}) saved.`);
       setEditing(null);
@@ -318,6 +321,9 @@ export default function StudentsPage() {
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>
             </Select>
+          </Field>
+          <Field label="New password" hint="Leave blank to keep the current password. Minimum 6 characters.">
+            <Input type="password" autoComplete="new-password" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} placeholder="••••••" minLength={6} maxLength={128} />
           </Field>
           {editError ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{editError}</p> : null}
           <div className="flex justify-end gap-2 pt-1">

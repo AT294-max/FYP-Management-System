@@ -102,10 +102,12 @@ public sealed record UpdateStudentRequest(
     string FullName,
     string RegistrationNumber,
     string Department,
-    bool IsActive);
+    bool IsActive,
+    string? NewPassword = null);
 
 public sealed record UpdateAdvisorRequest(
     string FullName,
     string Department,
     string Designation,
-    bool IsActive);
+    bool IsActive,
+    string? NewPassword = null);

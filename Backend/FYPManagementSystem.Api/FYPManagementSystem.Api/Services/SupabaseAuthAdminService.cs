@@ -14,6 +14,8 @@ public interface ISupabaseAuthAdminService
         string role,
         CancellationToken cancellationToken);
 
+    Task<SupabaseAuthAdminResult> UpdatePasswordAsync(Guid userId, string newPassword, CancellationToken cancellationToken);
+
     Task DeleteUserAsync(Guid userId, CancellationToken cancellationToken);
 }
 
@@ -137,6 +139,59 @@ public sealed class SupabaseAuthAdminService : ISupabaseAuthAdminService
             StatusCodes.Status502BadGateway,
             "Invalid Supabase Auth response",
             "Supabase Auth created a response without a valid user id.");
+    }
+
+    public async Task<SupabaseAuthAdminResult> UpdatePasswordAsync(
+        Guid userId,
+        string newPassword,
+        CancellationToken cancellationToken)
+    {
+        var config = ResolveConfiguration();
+        if (config is null)
+        {
+            return SupabaseAuthAdminResult.Failure(
+                StatusCodes.Status503ServiceUnavailable,
+                "Supabase admin configuration missing",
+                "Supabase:ServiceRoleKey is not configured on the backend. Set it using dotnet user-secrets or environment variables.");
+        }
+
+        var (supabaseUrl, serviceRoleKey) = config.Value;
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{supabaseUrl}/auth/v1/admin/users/{userId}");
+        request.Headers.Add("apikey", serviceRoleKey);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", serviceRoleKey);
+        request.Content = new StringContent(
+            JsonSerializer.Serialize(new { password = newPassword }, JsonOptions),
+            Encoding.UTF8,
+            "application/json");
+
+        try
+        {
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode) return SupabaseAuthAdminResult.Success(userId);
+
+            var (_, errorDetail) = ParseSupabaseError(
+                response.StatusCode,
+                await response.Content.ReadAsStringAsync(cancellationToken));
+            return response.StatusCode switch
+            {
+                HttpStatusCode.NotFound => SupabaseAuthAdminResult.Failure(
+                    StatusCodes.Status409Conflict, "Could not change password", "This account has no Supabase Auth user."),
+                HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity => SupabaseAuthAdminResult.Failure(
+                    StatusCodes.Status400BadRequest, "New password was rejected", errorDetail),
+                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => SupabaseAuthAdminResult.Failure(
+                    StatusCodes.Status503ServiceUnavailable, "Could not change password", errorDetail),
+                _ => SupabaseAuthAdminResult.Failure(
+                    StatusCodes.Status502BadGateway, "Could not change password", errorDetail)
+            };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _logger.LogWarning(ex, "Failed to reach Supabase Auth Admin API while changing password for {UserId}.", userId);
+            return SupabaseAuthAdminResult.Failure(
+                StatusCodes.Status502BadGateway,
+                "Supabase Auth unreachable",
+                "Could not reach Supabase Auth Admin API. Check network connectivity and backend configuration.");
+        }
     }
 
     public async Task DeleteUserAsync(Guid userId, CancellationToken cancellationToken)

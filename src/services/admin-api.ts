@@ -141,7 +141,7 @@ export function createStudent(input: CreateStudentInput): Promise<StudentRecord>
 
 export function updateStudent(
   studentId: string,
-  input: { fullName: string; registrationNumber: string; department: string; isActive: boolean },
+  input: { fullName: string; registrationNumber: string; department: string; isActive: boolean; newPassword?: string },
 ): Promise<StudentRecord> {
   return apiRequest<StudentRecord>(`/api/students/${studentId}`, {
     method: "PUT",
@@ -171,7 +171,7 @@ export function createAdvisor(input: CreateAdvisorInput): Promise<AdvisorRecord>
 
 export function updateAdvisor(
   advisorId: string,
-  input: { fullName: string; department: string; designation: string; isActive: boolean },
+  input: { fullName: string; department: string; designation: string; isActive: boolean; newPassword?: string },
 ): Promise<AdvisorRecord> {
   return apiRequest<AdvisorRecord>(`/api/advisors/${advisorId}`, {
     method: "PUT",
