@@ -50,8 +50,7 @@ export class MinHeap<T> {
   /** Drain the heap into a fully priority-ordered array. O(n log n). */
   drain(): T[] {
     const out: T[] = [];
-    let next: T | undefined;
-    while ((next = this.pop()) !== undefined) out.push(next);
+    while (this.items.length > 0) out.push(this.pop() as T);
     return out;
   }
 
@@ -84,6 +83,10 @@ export class MinHeap<T> {
 
 /** Convenience: order items by an ISO date ascending (earliest first). */
 export function orderByDateAsc<T>(items: T[], dateOf: (item: T) => string): T[] {
-  const heap = new MinHeap<T>((item) => new Date(dateOf(item)).getTime(), items);
+  const heap = new MinHeap<T>((item) => {
+    const timestamp = new Date(dateOf(item)).getTime();
+    // Invalid dates sort after valid dates instead of destabilizing comparisons.
+    return Number.isNaN(timestamp) ? Number.POSITIVE_INFINITY : timestamp;
+  }, items);
   return heap.drain();
 }

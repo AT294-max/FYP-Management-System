@@ -170,7 +170,7 @@ public sealed class SupabaseAuthAdminService : ISupabaseAuthAdminService
     {
         var supabaseUrl = (_configuration["Supabase:Url"]
             ?? _configuration["SUPABASE_URL"]
-            ?? "https://fvfvlksfznldbwngmyqn.supabase.co").Trim().TrimEnd('/');
+            ?? string.Empty).Trim().TrimEnd('/');
 
         var serviceRoleKey = (_configuration["Supabase:ServiceRoleKey"]
             ?? _configuration["SUPABASE_SERVICE_ROLE_KEY"]

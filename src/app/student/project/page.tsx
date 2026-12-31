@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { FolderKanban, Pencil } from "lucide-react";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Textarea } from "@/components/ui";
 import { useToast } from "@/hooks/use-toast";
+import { formatStatusLabel } from "@/lib/utils";
 import { getMyProjects, updateStudentProject, type ProjectRecord } from "@/services/lifecycle-api";
 
 export default function ProjectPage() {
   const { toast } = useToast();
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [editing, setEditing] = useState<ProjectRecord | null>(null);
@@ -21,14 +21,12 @@ export default function ProjectPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true); setError(null);
-    void getMyProjects().then(rows => { if (active) setProjects(rows); })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "Could not load projects."); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [reloadKey]);
+  const { loading, error } = useRemoteRequest(
+    isActive => getMyProjects().then(rows => {
+      if (isActive()) setProjects(rows);
+    }),
+    [reloadKey],
+  );
 
   const openEdit = (project: ProjectRecord) => {
     setSaveError(null);
@@ -66,12 +64,12 @@ export default function ProjectPage() {
       <div><h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Project details</h2><p className="mt-1 text-sm text-ink-soft">Projects associated with your group memberships.</p></div>
       {loading ? <p role="status" className="text-sm text-ink-soft">Loading projects…</p> : null}
       {error ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}<Button variant="outline" size="sm" className="ml-3" onClick={() => setReloadKey(key => key + 1)}>Retry</Button></div> : null}
-      {!loading && !error && projects.length === 0 ? <Card className="p-8"><EmptyState icon={<FolderKanban className="h-5 w-5" />} title="No project yet" body="Project records will appear here when associated with your group." /></Card> : null}
+      {!loading && !error && projects.length === 0 ? <Card className="p-8"><EmptyState icon={<FolderKanban className="h-5 w-5" />} title="No project assigned" body="Your project details will appear here once your group has a project." /></Card> : null}
       {projects.map(project => (
         <Card key={project.id}>
           <CardHeader
             title={project.title}
-            subtitle={<Badge tone="violet">{project.status}</Badge>}
+            subtitle={<Badge tone="violet">{formatStatusLabel(project.status)}</Badge>}
             action={
               <Button size="sm" variant="outline" onClick={() => openEdit(project)}>
                 <Pencil className="h-3.5 w-3.5" /> Edit details
@@ -79,9 +77,9 @@ export default function ProjectPage() {
             }
           />
           <div className="space-y-6 px-5 py-6 sm:px-7">
-            <div><h4 className="text-xs font-bold uppercase tracking-[0.1em] text-stone-400">Description</h4><p className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-ink-soft">{project.description || "No description recorded."}</p></div>
-            <div><h4 className="text-xs font-bold uppercase tracking-[0.1em] text-stone-400">Objectives</h4><p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink-soft">{project.objectives || "No objectives recorded."}</p></div>
-            <div><h4 className="text-xs font-bold uppercase tracking-[0.1em] text-stone-400">Methodology</h4><p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink-soft">{project.methodology || "No methodology recorded yet."}</p></div>
+            <div><h4 className="text-xs font-bold uppercase tracking-[0.1em] text-stone-400">Description</h4><p className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-ink-soft">{project.description || "No description provided."}</p></div>
+            <div><h4 className="text-xs font-bold uppercase tracking-[0.1em] text-stone-400">Objectives</h4><p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink-soft">{project.objectives || "No objectives provided."}</p></div>
+            <div><h4 className="text-xs font-bold uppercase tracking-[0.1em] text-stone-400">Methodology</h4><p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink-soft">{project.methodology || "No methodology provided yet."}</p></div>
           </div>
         </Card>
       ))}

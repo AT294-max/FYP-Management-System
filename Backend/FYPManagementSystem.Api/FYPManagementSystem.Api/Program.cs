@@ -9,6 +9,31 @@ using FYPManagementSystem.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var supabaseUrl = (builder.Configuration["Supabase:Url"] ?? builder.Configuration["SUPABASE_URL"] ?? string.Empty).Trim().TrimEnd('/');
+if (string.IsNullOrWhiteSpace(supabaseUrl))
+{
+    throw new InvalidOperationException("Supabase:Url (or SUPABASE_URL) must be configured before the API can start.");
+}
+var supabaseAuthority = supabaseUrl.EndsWith("/auth/v1", StringComparison.OrdinalIgnoreCase)
+    ? supabaseUrl
+    : $"{supabaseUrl}/auth/v1";
+var jwtAudience = (builder.Configuration["Supabase:JwtAudience"] ?? "authenticated").Trim();
+var configuredAlgorithms = builder.Configuration["Supabase:JwtAlgorithms"];
+if (string.IsNullOrWhiteSpace(configuredAlgorithms)) configuredAlgorithms = "RS256,ES256";
+var jwtAlgorithms = configuredAlgorithms.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    .Select(algorithm => algorithm.ToUpperInvariant() switch
+    {
+        "RS256" => SecurityAlgorithms.RsaSha256,
+        "ES256" => SecurityAlgorithms.EcdsaSha256,
+        _ => throw new InvalidOperationException($"Unsupported Supabase JWT algorithm '{algorithm}'. Configure RS256 and/or ES256.")
+    })
+    .Distinct()
+    .ToArray();
+if (jwtAlgorithms.Length == 0)
+{
+    throw new InvalidOperationException("Supabase:JwtAlgorithms must contain RS256 and/or ES256.");
+}
+
 var renderPort = Environment.GetEnvironmentVariable("PORT");
 if (!string.IsNullOrWhiteSpace(renderPort) && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))
 {
@@ -50,29 +75,24 @@ builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
-        options.Authority =
-            "https://fvfvlksfznldbwngmyqn.supabase.co/auth/v1";
+        options.Authority = supabaseAuthority;
 
-        options.Audience = "authenticated";
+        options.Audience = jwtAudience;
         options.RequireHttpsMetadata = true;
 
         options.TokenValidationParameters =
             new TokenValidationParameters
             {
                 ValidateIssuer = true,
-                ValidIssuer =
-                    "https://fvfvlksfznldbwngmyqn.supabase.co/auth/v1",
+                ValidIssuer = supabaseAuthority,
 
                 ValidateAudience = true,
-                ValidAudience = "authenticated",
+                ValidAudience = jwtAudience,
 
                 ValidateLifetime = true,
                 ValidateIssuerSigningKey = true,
 
-                ValidAlgorithms = new[]
-                {
-                    SecurityAlgorithms.EcdsaSha256
-                },
+                ValidAlgorithms = jwtAlgorithms,
 
                 ClockSkew = TimeSpan.FromSeconds(60)
             };

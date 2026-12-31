@@ -1,20 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, FileText, FolderKanban, GitBranch } from "lucide-react";
+import { Download, FileText, FolderKanban } from "lucide-react";
 import { Pagination } from "@/components/admin/pagination";
 import { Badge, Button, Card, EmptyState, SearchInput, StatusBadge } from "@/components/ui";
 import { useToast } from "@/hooks/use-toast";
-import { buildProjectLifecycleGraph, type LifecycleNode } from "@/lib/project-lifecycle-graph";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import type { PagedResponse } from "@/services/admin-api";
 import {
   downloadAdminSubmission,
-  getAdminProjectMilestones,
   getAdminProjects,
   getAdminProjectSubmissions,
-  getProjectEvaluations,
-  type EvaluationRecord,
-  type MilestoneRecord,
   type ProjectRecord,
   type SubmissionRecord,
 } from "@/services/lifecycle-api";
@@ -28,12 +24,6 @@ export default function ProjectsPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [projectsPage, setProjectsPage] = useState<PagedResponse<ProjectRecord> | null>(null);
   const [submissionsByProject, setSubmissionsByProject] = useState<Record<string, SubmissionRecord[]>>({});
-  const [milestonesByProject, setMilestonesByProject] = useState<Record<string, MilestoneRecord[]>>({});
-  const [evaluationsByProject, setEvaluationsByProject] = useState<Record<string, EvaluationRecord[]>>({});
-  const [traceProjectId, setTraceProjectId] = useState<string | null>(null);
-  const [traceMode, setTraceMode] = useState<"dfs" | "bfs">("dfs");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -41,49 +31,23 @@ export default function ProjectsPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void getAdminProjects(page, PAGE_SIZE, debouncedSearch || undefined)
-      .then(async response => {
-        const details = await Promise.all(
-          response.items.map(async project => {
-            const [submissionsPage, milestones, evaluations] = await Promise.all([
-              getAdminProjectSubmissions(project.id, 1, 20),
-              getAdminProjectMilestones(project.id),
-              getProjectEvaluations(project.id),
-            ]);
-            return { projectId: project.id, submissions: submissionsPage.items, milestones, evaluations };
-          }),
-        );
-        if (!active) return;
-        setProjectsPage(response);
-        setSubmissionsByProject(Object.fromEntries(details.map(d => [d.projectId, d.submissions])));
-        setMilestonesByProject(Object.fromEntries(details.map(d => [d.projectId, d.milestones])));
-        setEvaluationsByProject(Object.fromEntries(details.map(d => [d.projectId, d.evaluations])));
-      })
-      .catch(reason => {
-        if (active) setError(reason instanceof Error ? reason.message : "Could not load projects.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, [page, debouncedSearch, reloadKey]);
+  const { loading, error } = useRemoteRequest(
+    async isActive => {
+      const response = await getAdminProjects(page, PAGE_SIZE, debouncedSearch || undefined);
+      const details = await Promise.all(
+        response.items.map(async project => {
+          const submissionsPage = await getAdminProjectSubmissions(project.id, 1, 20);
+          return { projectId: project.id, submissions: submissionsPage.items };
+        }),
+      );
+      if (!isActive()) return;
+      setProjectsPage(response);
+      setSubmissionsByProject(Object.fromEntries(details.map(d => [d.projectId, d.submissions])));
+    },
+    [page, debouncedSearch, reloadKey],
+  );
 
   const projects = projectsPage?.items ?? [];
-
-  const getLifecycleTrace = (project: ProjectRecord): LifecycleNode[] => {
-    const graph = buildProjectLifecycleGraph(
-      project,
-      milestonesByProject[project.id] ?? [],
-      submissionsByProject[project.id] ?? [],
-      evaluationsByProject[project.id] ?? [],
-    );
-    const startId = `group:${project.groupId}`;
-    return traceMode === "dfs" ? graph.depthFirst(startId) : graph.breadthFirst(startId);
-  };
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -103,15 +67,13 @@ export default function ProjectsPage() {
         </div>
       ) : null}
       {!loading && !error && projects.length === 0 ? (
-        <Card className="p-6"><EmptyState icon={<FolderKanban className="h-5 w-5" />} title="No projects" body="Project records will appear here when groups have projects." /></Card>
+        <Card className="p-6"><EmptyState icon={<FolderKanban className="h-5 w-5" />} title="No projects yet" body="Projects will appear here when groups have project details." /></Card>
       ) : null}
 
       {!loading && !error && projects.length > 0 ? (
         <div className="grid gap-4 md:grid-cols-2">
           {projects.map(project => {
             const submissions = submissionsByProject[project.id] ?? [];
-            const showTrace = traceProjectId === project.id;
-            const traceNodes = showTrace ? getLifecycleTrace(project) : [];
             return (
               <Card key={project.id} className="flex flex-col p-5">
                 <div className="flex items-start justify-between gap-3">
@@ -119,21 +81,12 @@ export default function ProjectsPage() {
                   <StatusBadge status={project.status} />
                 </div>
                 <h3 className="mt-3 font-display text-lg font-semibold text-ink">{project.title}</h3>
-                <p className="mt-2 whitespace-pre-line text-sm text-ink-soft">{project.description ?? "No description recorded."}</p>
-                <p className="mt-3 whitespace-pre-line text-xs text-ink-soft">Objectives: {project.objectives ?? "Not recorded"}</p>
+                <p className="mt-2 whitespace-pre-line text-sm text-ink-soft">{project.description ?? "No description provided."}</p>
+                <p className="mt-3 whitespace-pre-line text-xs text-ink-soft">Objectives: {project.objectives ?? "Not provided"}</p>
                 <div className="mt-4 border-t border-line pt-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="flex items-center gap-2 text-xs font-semibold text-stone-600">
-                      <FileText className="h-4 w-4" /> Submission history ({submissions.length})
-                    </p>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setTraceProjectId(showTrace ? null : project.id)}
-                    >
-                      <GitBranch className="h-3.5 w-3.5" /> {showTrace ? "Hide graph trace" : "Lifecycle graph"}
-                    </Button>
-                  </div>
+                  <p className="flex items-center gap-2 text-xs font-semibold text-stone-600">
+                    <FileText className="h-4 w-4" /> Submission history ({submissions.length})
+                  </p>
                   {submissions.length ? (
                     <ul className="mt-2 space-y-2">
                       {submissions.map(submission => (
@@ -153,43 +106,9 @@ export default function ProjectsPage() {
                         </li>
                       ))}
                     </ul>
-                  ) : <p className="mt-2 text-xs text-stone-500">No submission records on this page.</p>}
+                  ) : <p className="mt-2 text-xs text-stone-500">No submissions on this page.</p>}
                 </div>
 
-                {showTrace ? (
-                  <div className="mt-4 rounded-xl border border-line bg-cream/60 p-3">
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
-                        Lifecycle graph ({traceMode.toUpperCase()} traversal · {traceNodes.length} nodes)
-                      </p>
-                      <div className="inline-flex gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setTraceMode("dfs")}
-                          className={`rounded px-2 py-0.5 text-[11px] font-medium ${traceMode === "dfs" ? "bg-brand-700 text-white" : "bg-white text-ink-soft border border-line"}`}
-                        >
-                          DFS
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTraceMode("bfs")}
-                          className={`rounded px-2 py-0.5 text-[11px] font-medium ${traceMode === "bfs" ? "bg-brand-700 text-white" : "bg-white text-ink-soft border border-line"}`}
-                        >
-                          BFS
-                        </button>
-                      </div>
-                    </div>
-                    <ol className="space-y-1 text-xs">
-                      {traceNodes.map((node, idx) => (
-                        <li key={node.id} className="flex items-center gap-2">
-                          <span className="w-5 text-right font-mono text-[10px] text-stone-400">{idx + 1}.</span>
-                          <Badge tone="stone">{node.kind}</Badge>
-                          <span className="truncate text-ink">{node.label}</span>
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
-                ) : null}
               </Card>
             );
           })}

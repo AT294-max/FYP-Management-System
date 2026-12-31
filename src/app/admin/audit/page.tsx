@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { ScrollText } from "lucide-react";
 import { Badge, Button, Card, EmptyState, SearchInput, Select, tdClass, thClass } from "@/components/ui";
 import { Pagination } from "@/components/admin/pagination";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, formatEntityType, formatRole } from "@/lib/utils";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { getRecentActivity, type PagedResponse, type RecentActivityRecord } from "@/services/admin-api";
 
 const PAGE_SIZE = 20;
@@ -24,8 +25,6 @@ export default function AuditPage() {
   const [roleFilter, setRoleFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<PagedResponse<RecentActivityRecord> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -35,26 +34,17 @@ export default function AuditPage() {
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void getRecentActivity(
+  const { loading, error } = useRemoteRequest(
+    isActive => getRecentActivity(
       page,
       PAGE_SIZE,
       debouncedQuery || undefined,
       roleFilter === "all" ? undefined : roleFilter,
-    ).then((response) => {
-      if (active) setResult(response);
-    }).catch((requestError: unknown) => {
-      if (active) setError(requestError instanceof Error ? requestError.message : "Could not load recent activity.");
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, [page, debouncedQuery, roleFilter, reloadKey]);
+    ).then(response => {
+      if (isActive()) setResult(response);
+    }),
+    [page, debouncedQuery, roleFilter, reloadKey],
+  );
 
   const rows = result?.items ?? [];
 
@@ -62,19 +52,19 @@ export default function AuditPage() {
     <div className="mx-auto max-w-6xl space-y-5">
       <div>
         <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Audit log</h2>
-        <p className="mt-1 text-sm text-ink-soft">Append-only activity recorded by the application.</p>
+        <p className="mt-1 text-sm text-ink-soft">A history of important actions across the portal.</p>
       </div>
 
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 sm:flex-row sm:items-center sm:px-5">
-          <SearchInput value={query} onChange={(value) => { setPage(1); setQuery(value); }} placeholder="Search actor, action, entity, details…" className="sm:w-96" />
+          <SearchInput value={query} onChange={(value) => { setPage(1); setQuery(value); }} placeholder="Search by person, action, or project…" className="sm:w-96" />
           <Select value={roleFilter} onChange={(event) => { setPage(1); setRoleFilter(event.target.value); }} className="sm:w-48">
             <option value="all">All roles</option>
             <option value="admin">Administrators</option>
             <option value="advisor">Advisors</option>
             <option value="student">Students</option>
           </Select>
-          <span className="ml-auto text-xs text-ink-soft">{result?.totalCount ?? "—"} matching entries</span>
+          <span className="ml-auto text-xs text-ink-soft">{result?.totalCount ?? "—"} matching activities</span>
         </div>
         <div className="scroll-slim overflow-x-auto">
           <table className="w-full min-w-[880px]">
@@ -96,13 +86,13 @@ export default function AuditPage() {
                       {entry.actor ? (
                         <>
                           <span className="block font-medium">{entry.actor.fullName}</span>
-                          <Badge tone={roleTone(entry.actor.role)} className="mt-1">{entry.actor.role}</Badge>
+                          <Badge tone={roleTone(entry.actor.role)} className="mt-1">{formatRole(entry.actor.role)}</Badge>
                         </>
-                      ) : <span className="text-ink-soft">System / Unknown actor</span>}
+                      ) : <span className="text-ink-soft">System or unspecified user</span>}
                     </td>
                     <td className={`${tdClass} font-medium`}>{entry.action}</td>
                     <td className={`${tdClass} text-xs font-medium text-ink-soft`}>
-                      {entry.entityType}
+                      {formatEntityType(entry.entityType)}
                     </td>
                     <td className={`${tdClass} max-w-[360px] text-[13px] leading-snug text-ink-soft`}>{entry.details ?? "—"}</td>
                   </tr>
@@ -119,7 +109,7 @@ export default function AuditPage() {
           ) : null}
           {!loading && !error && rows.length === 0 ? (
             <div className="p-6">
-              <EmptyState icon={<ScrollText className="h-5 w-5" />} title="No log entries match" body="Adjust the search or role filter." />
+              <EmptyState icon={<ScrollText className="h-5 w-5" />} title="No activity found" body="Try a different search or role filter." />
             </div>
           ) : null}
         </div>

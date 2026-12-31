@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, Award, CalendarCheck, FileSearch, FileText, Users } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
@@ -27,41 +28,28 @@ export default function AdvisorDashboard() {
   const [milestones, setMilestones] = useState<MilestoneRecord[]>([]);
   const [overdueMilestones, setOverdueMilestones] = useState<OverdueMilestoneRecord[]>([]);
   const [evaluations, setEvaluations] = useState<EvaluationRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-
-    void Promise.all([
-      getAdvisorGroups(),
-      getAdvisorEvaluations(),
-      getAdvisorOverdueMilestones(5).catch(() => [] as OverdueMilestoneRecord[]),
-    ])
-      .then(async ([groupRows, evalRows, overdueRows]) => {
-        const [subLists, milestoneLists] = await Promise.all([
-          Promise.all(groupRows.map(g => getAdvisorGroupSubmissions(g.groupId).catch(() => [] as SubmissionRecord[]))),
-          Promise.all(groupRows.map(g => getAdvisorGroupMilestones(g.groupId).catch(() => [] as MilestoneRecord[]))),
-        ]);
-        if (!active) return;
-        setGroups(groupRows);
-        setSubmissions(subLists.flat().sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)));
-        setMilestones(milestoneLists.flat());
-        setEvaluations(evalRows);
-        setOverdueMilestones(overdueRows);
-      })
-      .catch(reason => {
-        if (active) setError(reason instanceof Error ? reason.message : "Could not load advisor dashboard.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => { active = false; };
-  }, [reloadKey]);
+  const { loading, error } = useRemoteRequest(
+    async isActive => {
+      const [groupRows, evalRows, overdueRows] = await Promise.all([
+        getAdvisorGroups(),
+        getAdvisorEvaluations(),
+        getAdvisorOverdueMilestones(5),
+      ]);
+      const [subLists, milestoneLists] = await Promise.all([
+        Promise.all(groupRows.map(g => getAdvisorGroupSubmissions(g.groupId))),
+        Promise.all(groupRows.map(g => getAdvisorGroupMilestones(g.groupId))),
+      ]);
+      if (!isActive()) return;
+      setGroups(groupRows);
+      setSubmissions(subLists.flat().sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)));
+      setMilestones(milestoneLists.flat());
+      setEvaluations(evalRows);
+      setOverdueMilestones(overdueRows);
+    },
+    [reloadKey],
+  );
 
   const pending = useMemo(
     () => submissions.filter(s => ["submitted", "pendingreview", "pending-review"].includes(s.status.toLowerCase().replaceAll("-", ""))),
@@ -92,6 +80,7 @@ export default function AdvisorDashboard() {
         </div>
       ) : null}
 
+      {!error ? (<>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard icon={<Users className="h-5 w-5" />} label="Assigned groups" value={groups.length} tone="brand" sub="Active assignments" />
         <StatCard icon={<FileSearch className="h-5 w-5" />} label="Pending reviews" value={pending.length} tone="amber" sub={pending.length ? "Waiting on your decision" : "All caught up"} />
@@ -217,6 +206,7 @@ export default function AdvisorDashboard() {
           </div>
         )}
       </Card>
+      </>) : null}
     </div>
   );
 }

@@ -94,12 +94,34 @@ public sealed class SubmissionFileStorage
 
         var targetPath = ResolveSafePath(relativeKey)
             ?? throw new InvalidOperationException("Resolved upload path escaped the storage root.");
+        var fileCreated = false;
 
-        Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
-        await using var localStream = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        await file.CopyToAsync(localStream, cancellationToken);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+            await using (var localStream = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                fileCreated = true;
+                await file.CopyToAsync(localStream, cancellationToken);
+            }
 
-        return relativeKey;
+            return relativeKey;
+        }
+        catch
+        {
+            if (fileCreated)
+            {
+                try
+                {
+                    File.Delete(targetPath);
+                }
+                catch (Exception cleanupException)
+                {
+                    _logger.LogWarning(cleanupException, "Compensating local upload cleanup failed for {Key}.", relativeKey);
+                }
+            }
+            throw;
+        }
     }
 
     public async Task<(Stream Stream, string? LocalPath)?> OpenReadAsync(string storageKey, CancellationToken cancellationToken)
@@ -160,7 +182,14 @@ public sealed class SubmissionFileStorage
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
             try
             {
-                await client.SendAsync(request);
+                using var response = await client.SendAsync(request);
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning(
+                        "Compensating Supabase Storage delete returned {StatusCode} for {Key}.",
+                        (int)response.StatusCode,
+                        objectKey);
+                }
             }
             catch (Exception ex)
             {
@@ -169,10 +198,17 @@ public sealed class SubmissionFileStorage
             return;
         }
 
-        var candidate = ResolveSafePath(storageKey);
-        if (candidate is not null && File.Exists(candidate))
+        try
         {
-            File.Delete(candidate);
+            var candidate = ResolveSafePath(storageKey);
+            if (candidate is not null && File.Exists(candidate))
+            {
+                File.Delete(candidate);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Compensating local Storage delete failed for {Key}.", storageKey);
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Claims;
 using FYPManagementSystem.Api.Authorization;
 using FYPManagementSystem.Api.Data;
@@ -77,6 +78,11 @@ public sealed class DeadlineRequestsController : ControllerBase
             });
         }
 
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
+
+
         var target = await (
             from milestone in _dbContext.Milestones.AsNoTracking()
             join project in _dbContext.Projects.AsNoTracking() on milestone.ProjectId equals project.Id
@@ -93,6 +99,13 @@ public sealed class DeadlineRequestsController : ControllerBase
         if (request.RequestedDueDate == target.Milestone.DueDate)
         {
             return BadRequest(new ProblemDetails { Title = "Requested due date matches the current due date", Status = StatusCodes.Status400BadRequest });
+        }
+
+        var hasPendingRequest = await _dbContext.DeadlineChangeRequests.AsNoTracking()
+            .AnyAsync(item => item.MilestoneId == milestoneId && item.Status == "Pending", cancellationToken);
+        if (hasPendingRequest)
+        {
+            return Conflict(new ProblemDetails { Title = "A deadline change request is already pending", Detail = "Wait for the existing request to be reviewed before submitting another one.", Status = StatusCodes.Status409Conflict });
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -134,6 +147,7 @@ public sealed class DeadlineRequestsController : ControllerBase
             cancellationToken);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
         return StatusCode(
             StatusCodes.Status201Created,
@@ -222,6 +236,10 @@ public sealed class DeadlineRequestsController : ControllerBase
             return BadRequest(new ProblemDetails { Title = "Review notes are too long", Status = StatusCodes.Status400BadRequest });
         }
 
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
+
         var entity = await _dbContext.DeadlineChangeRequests.FirstOrDefaultAsync(r => r.Id == requestId, cancellationToken);
         if (entity is null) return NotFound();
         if (!StatusTransitionValidator.CanTransitionRequest(entity.Status, normalizedDecision))
@@ -240,6 +258,10 @@ public sealed class DeadlineRequestsController : ControllerBase
 
         if (normalizedDecision == "Approved")
         {
+            if (milestone.DueDate != entity.CurrentDueDate)
+            {
+                return Conflict(new ProblemDetails { Title = "Deadline request is stale", Detail = "The milestone due date changed after this request was created. Ask the advisor to submit a new request.", Status = StatusCodes.Status409Conflict });
+            }
             milestone.DueDate = entity.RequestedDueDate;
         }
 
@@ -281,6 +303,7 @@ public sealed class DeadlineRequestsController : ControllerBase
             cancellationToken);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
         return Ok(new DeadlineChangeRequestDto(
             entity.Id,

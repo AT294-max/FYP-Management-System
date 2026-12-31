@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import Link from "next/link";
 import { AlarmClock, AlertTriangle, ArrowRight, Award, ClipboardList, FileSearch, GraduationCap, Megaphone, Users, UserCheck } from "lucide-react";
 import {
@@ -14,7 +15,7 @@ import {
   type RecentActivityRecord,
 } from "@/services/admin-api";
 import { orderByDateAsc } from "@/lib/priority-queue";
-import { daysUntil, formatDate, relativeTime } from "@/lib/utils";
+import { daysUntil, formatDate, formatEntityType, relativeTime } from "@/lib/utils";
 import { Badge, Card, CardHeader, EmptyState, ProgressBar, StatCard, StatusBadge } from "@/components/ui";
 
 function activityDotTone(role: string | undefined): string {
@@ -31,70 +32,34 @@ export default function AdminDashboard() {
   const [deadlines, setDeadlines] = useState<MilestoneDeadlineRecord[]>([]);
   const [overdue, setOverdue] = useState<OverdueMilestoneRecord[]>([]);
   const [activity, setActivity] = useState<RecentActivityRecord[]>([]);
-  const [summaryLoading, setSummaryLoading] = useState(true);
-  const [deadlinesLoading, setDeadlinesLoading] = useState(true);
-  const [activityLoading, setActivityLoading] = useState(true);
-  const [summaryError, setSummaryError] = useState<string | null>(null);
-  const [deadlinesError, setDeadlinesError] = useState<string | null>(null);
-  const [activityError, setActivityError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    setSummaryLoading(true);
-    setDeadlinesLoading(true);
-    setActivityLoading(true);
-    setSummaryError(null);
-    setDeadlinesError(null);
-    setActivityError(null);
+  const { loading: summaryLoading, error: summaryError } = useRemoteRequest(
+    isActive => getAdminDashboardSummary().then(data => {
+      if (isActive()) setSummary(data);
+    }),
+    [reloadKey],
+  );
+  const { loading: deadlinesLoading, error: deadlinesError } = useRemoteRequest(
+    isActive => getMilestoneDeadlines(1, 10).then(response => {
+      if (isActive()) setDeadlines(response.items);
+    }),
+    [reloadKey],
+  );
+  const { loading: activityLoading, error: activityError } = useRemoteRequest(
+    isActive => getRecentActivity(1, 7).then(response => {
+      if (isActive()) setActivity(response.items);
+    }),
+    [reloadKey],
+  );
+  const { loading: overdueLoading, error: overdueError } = useRemoteRequest(
+    isActive => getAdminOverdueMilestones(5).then(items => {
+      if (isActive()) setOverdue(items);
+    }),
+    [reloadKey],
+  );
 
-    void getAdminDashboardSummary()
-      .then((data) => {
-        if (active) setSummary(data);
-      })
-      .catch((error: unknown) => {
-        if (active) setSummaryError(error instanceof Error ? error.message : "Could not load dashboard summary.");
-      })
-      .finally(() => {
-        if (active) setSummaryLoading(false);
-      });
-
-    void getMilestoneDeadlines(1, 10)
-      .then((response) => {
-        if (active) setDeadlines(response.items);
-      })
-      .catch((error: unknown) => {
-        if (active) setDeadlinesError(error instanceof Error ? error.message : "Could not load milestone deadlines.");
-      })
-      .finally(() => {
-        if (active) setDeadlinesLoading(false);
-      });
-
-    void getRecentActivity(1, 7)
-      .then((response) => {
-        if (active) setActivity(response.items);
-      })
-      .catch((error: unknown) => {
-        if (active) setActivityError(error instanceof Error ? error.message : "Could not load recent activity.");
-      })
-      .finally(() => {
-        if (active) setActivityLoading(false);
-      });
-
-    void getAdminOverdueMilestones(5)
-      .then((items) => {
-        if (active) setOverdue(items);
-      })
-      .catch(() => {
-        if (active) setOverdue([]);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [reloadKey]);
-
-  // DSA: Binary Min-Heap priority ordering puts earliest milestone deadlines first.
+  // Keep the earliest milestone deadlines first.
   const orderedDeadlines = useMemo(
     () => orderByDateAsc(deadlines, (d) => d.dueDate).slice(0, 5),
     [deadlines],
@@ -115,13 +80,13 @@ export default function AdminDashboard() {
           <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Coordinator overview</h2>
           <p className="mt-1 text-sm text-ink-soft">Overview of active cohorts, milestone deadlines, and recent activity.</p>
         </div>
-        <Badge tone="brand">System overview</Badge>
+        <Badge tone="brand">Portal overview</Badge>
       </div>
 
       {/* Stats */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
-        <StatCard icon={<GraduationCap className="h-5 w-5" />} label="Active students" value={summary?.activeStudents ?? "—"} tone="brand" sub={summaryLoading ? "Loading…" : summaryError ? "Unavailable" : "Database records"} />
-        <StatCard icon={<Users className="h-5 w-5" />} label="Advisors" value={summary?.advisors ?? "—"} tone="sky" sub={summaryLoading ? "Loading…" : summaryError ? "Unavailable" : "Database records"} />
+        <StatCard icon={<GraduationCap className="h-5 w-5" />} label="Active students" value={summary?.activeStudents ?? "—"} tone="brand" sub={summaryLoading ? "Loading…" : summaryError ? "Unavailable" : "Current profiles"} />
+        <StatCard icon={<Users className="h-5 w-5" />} label="Advisors" value={summary?.advisors ?? "—"} tone="sky" sub={summaryLoading ? "Loading…" : summaryError ? "Unavailable" : "Current profiles"} />
         <StatCard icon={<UserCheck className="h-5 w-5" />} label="Active groups" value={summary?.activeGroups ?? "—"} tone="violet" sub={summaryLoading ? "Loading…" : summaryError ? "Unavailable" : "Currently active"} />
         <StatCard icon={<ClipboardList className="h-5 w-5" />} label="Proposals pending" value={summary?.pendingProposals ?? "—"} tone="amber" sub={summaryLoading ? "Loading…" : summaryError ? "Unavailable" : "Awaiting review"} />
         <StatCard icon={<FileSearch className="h-5 w-5" />} label="Reviews pending" value={summary?.pendingReviews ?? "—"} tone="sky" sub={summaryLoading ? "Loading…" : summaryError ? "Unavailable" : "Submitted files"} />
@@ -139,7 +104,7 @@ export default function AdminDashboard() {
         <Card className="lg:col-span-2">
           <CardHeader
             title="Milestone deadlines"
-            subtitle="Earliest due dates first (min-heap ordered)"
+            subtitle="Earliest due dates first"
           />
           <ul className="divide-y divide-line/70">
             {orderedDeadlines.map((deadline) => {
@@ -178,7 +143,7 @@ export default function AdminDashboard() {
         <Card className="lg:col-span-3">
           <CardHeader
             title="Recent activity"
-            subtitle="Append-only audit trail"
+            subtitle="Latest activity and changes"
             action={
               <Link href="/admin/audit" className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-700 hover:text-brand-800">
                 Full log <ArrowRight className="h-3.5 w-3.5" />
@@ -191,9 +156,9 @@ export default function AdminDashboard() {
                 <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${activityDotTone(entry.actor?.role)}`} />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm leading-snug text-ink">
-                    <span className="font-semibold">{entry.actor?.fullName ?? "System / Admin"}</span> — {entry.action.toLowerCase()}
+                    <span className="font-semibold">{entry.actor?.fullName ?? "System activity"}</span> — {entry.action.toLowerCase()}
                   </p>
-                  <p className="mt-0.5 line-clamp-1 text-xs text-ink-soft">{entry.details ?? entry.entityType}</p>
+                  <p className="mt-0.5 line-clamp-1 text-xs text-ink-soft">{entry.details ?? formatEntityType(entry.entityType)}</p>
                 </div>
                 <span className="shrink-0 text-[11px] font-medium text-stone-400">{relativeTime(entry.createdAt)}</span>
               </li>
@@ -207,7 +172,7 @@ export default function AdminDashboard() {
             </div>
           ) : null}
           {!activityLoading && !activityError && activity.length === 0 ? (
-            <div className="p-5"><EmptyState title="No recent activity" body="The audit log is empty." /></div>
+            <div className="p-5"><EmptyState title="No recent activity" body="No activity has been recorded yet." /></div>
           ) : null}
         </Card>
       </div>
@@ -222,7 +187,14 @@ export default function AdminDashboard() {
             </Link>
           }
         />
-        {overdue.length === 0 ? (
+        {overdueError ? (
+          <div className="p-5">
+            <p role="alert" className="text-sm text-red-700">Could not load overdue milestones: {overdueError}</p>
+            <button type="button" className="mt-2 text-xs font-semibold text-brand-700 underline" onClick={() => setReloadKey(key => key + 1)}>Retry</button>
+          </div>
+        ) : overdueLoading ? (
+          <p role="status" className="p-5 text-sm text-ink-soft">Loading overdue milestones…</p>
+        ) : overdue.length === 0 ? (
           <div className="p-5">
             <EmptyState title="No overdue milestones" body="All active project milestones are currently within their deadlines." />
           </div>
@@ -261,7 +233,7 @@ export default function AdminDashboard() {
             ) : summaryError ? (
               <p role="alert" className="text-sm text-red-700">{summaryError}</p>
             ) : submissionEntries.total === 0 ? (
-              <EmptyState title="No submissions recorded yet" body="Submissions from student groups will appear here by review status." />
+              <EmptyState title="No submissions yet" body="New submissions from student groups will appear here." />
             ) : (
               <div className="space-y-3.5">
                 {submissionEntries.entries.map(([status, count]) => (

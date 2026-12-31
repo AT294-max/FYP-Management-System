@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Claims;
 using System.Text.Json;
 using FYPManagementSystem.Api.Authorization;
@@ -52,6 +53,11 @@ public sealed class EvaluationCorrectionsController : ControllerBase
             });
         }
 
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
+
+
         var evaluation = await _dbContext.Evaluations.AsNoTracking()
             .FirstOrDefaultAsync(e => e.Id == evaluationId, cancellationToken);
         if (evaluation is null) return NotFound();
@@ -83,32 +89,25 @@ public sealed class EvaluationCorrectionsController : ControllerBase
             return Forbid();
         }
 
-        var criteria = await _dbContext.RubricCriteria.AsNoTracking()
-            .Where(c => c.IsActive)
-            .ToDictionaryAsync(c => c.Id, cancellationToken);
+        var hasPendingCorrection = await _dbContext.EvaluationCorrections.AsNoTracking()
+            .AnyAsync(item => item.EvaluationId == evaluationId && item.Status == "Pending", cancellationToken);
+        if (hasPendingCorrection)
+        {
+            return Conflict(new ProblemDetails { Title = "A correction request is already pending", Detail = "Wait for the existing request to be reviewed before submitting another one.", Status = StatusCodes.Status409Conflict });
+        }
 
         if (request.Scores is null || request.Scores.Count == 0)
         {
             return BadRequest(new ProblemDetails { Title = "Updated criterion scores are required", Status = StatusCodes.Status400BadRequest });
         }
-
-        foreach (var item in request.Scores)
+        if (request.Scores.Select(item => item.RubricCriterionId).Distinct().Count() != request.Scores.Count)
         {
-            if (!criteria.TryGetValue(item.RubricCriterionId, out var criterion))
-            {
-                return BadRequest(new ProblemDetails { Title = "Unknown rubric criterion", Status = StatusCodes.Status400BadRequest });
-            }
-            if (item.AwardedMarks < 0 || item.AwardedMarks > criterion.MaximumMarks)
-            {
-                return BadRequest(new ProblemDetails
-                {
-                    Title = "Invalid criterion score",
-                    Detail = $"Score for {criterion.Name} must be between 0 and {criterion.MaximumMarks}.",
-                    Status = StatusCodes.Status400BadRequest
-                });
-            }
+            return BadRequest(new ProblemDetails { Title = "Duplicate rubric criterion", Detail = "Each rubric criterion may appear only once.", Status = StatusCodes.Status400BadRequest });
         }
 
+        // Corrections replace the published score set, so use that evaluation's
+        // criteria rather than the currently active rubric. Otherwise a rubric
+        // change can silently remove scores or reject a valid historical result.
         var oldScores = await (
             from score in _dbContext.EvaluationScores.AsNoTracking()
             join c in _dbContext.RubricCriteria.AsNoTracking() on score.RubricCriterionId equals c.Id
@@ -116,12 +115,54 @@ public sealed class EvaluationCorrectionsController : ControllerBase
             orderby c.Name
             select new CorrectionScoreSnapshot(c.Id, c.Name, c.MaximumMarks, score.AwardedMarks, score.Comments)
         ).ToListAsync(cancellationToken);
+        if (oldScores.Count == 0)
+        {
+            return Conflict(new ProblemDetails { Title = "Evaluation has no criterion scores", Detail = "A published evaluation must have criterion scores before a correction can be requested.", Status = StatusCodes.Status409Conflict });
+        }
+
+        var oldScoreByCriterion = oldScores.ToDictionary(score => score.RubricCriterionId);
+        if (request.Scores.Any(item => !oldScoreByCriterion.ContainsKey(item.RubricCriterionId)))
+        {
+            return BadRequest(new ProblemDetails { Title = "Unknown rubric criterion", Detail = "Every proposed score must belong to the published evaluation.", Status = StatusCodes.Status400BadRequest });
+        }
+        if (request.Scores.Count != oldScores.Count)
+        {
+            return BadRequest(new ProblemDetails { Title = "Incomplete criterion scores", Detail = "Provide one proposed score for every criterion in the published evaluation.", Status = StatusCodes.Status400BadRequest });
+        }
+
+        foreach (var item in request.Scores)
+        {
+            var criterion = oldScoreByCriterion[item.RubricCriterionId];
+            if (item.AwardedMarks < 0 || item.AwardedMarks > criterion.MaximumMarks)
+            {
+                return BadRequest(new ProblemDetails
+                {
+                    Title = "Invalid criterion score",
+                    Detail = $"Score for {criterion.CriterionName} must be between 0 and {criterion.MaximumMarks}.",
+                    Status = StatusCodes.Status400BadRequest
+                });
+            }
+            if ((item.Comments?.Length ?? 0) > 1000)
+            {
+                return BadRequest(new ProblemDetails
+                {
+                    Title = "Criterion comments are too long",
+                    Detail = "Comments for each criterion must be 1,000 characters or fewer.",
+                    Status = StatusCodes.Status400BadRequest
+                });
+            }
+        }
 
         var newScores = request.Scores
             .Select(s =>
             {
-                var c = criteria[s.RubricCriterionId];
-                return new CorrectionScoreSnapshot(c.Id, c.Name, c.MaximumMarks, s.AwardedMarks, s.Comments?.Trim());
+                var oldScore = oldScoreByCriterion[s.RubricCriterionId];
+                return new CorrectionScoreSnapshot(
+                    oldScore.RubricCriterionId,
+                    oldScore.CriterionName,
+                    oldScore.MaximumMarks,
+                    s.AwardedMarks,
+                    s.Comments?.Trim() ?? oldScore.Comments);
             })
             .OrderBy(s => s.CriterionName)
             .ToList();
@@ -152,7 +193,7 @@ public sealed class EvaluationCorrectionsController : ControllerBase
             Action = "Requested mark correction",
             EntityType = "EvaluationCorrection",
             EntityId = correction.Id,
-            Details = $"Requested published mark correction for \"{project.Title}\" ({oldTotal} -> {newTotal}). Reason: {reason}",
+            Details = $"Requested a mark correction for {project.Title} (from {oldTotal} to {newTotal}). Reason: {reason}",
             CreatedAt = now
         });
 
@@ -169,6 +210,7 @@ public sealed class EvaluationCorrectionsController : ControllerBase
             cancellationToken);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
         return StatusCode(
             StatusCodes.Status201Created,
@@ -273,7 +315,9 @@ public sealed class EvaluationCorrectionsController : ControllerBase
             return BadRequest(new ProblemDetails { Title = "Review notes are too long", Status = StatusCodes.Status400BadRequest });
         }
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
 
         var correction = await _dbContext.EvaluationCorrections.FirstOrDefaultAsync(c => c.Id == correctionId, cancellationToken);
         if (correction is null) return NotFound();
@@ -289,28 +333,113 @@ public sealed class EvaluationCorrectionsController : ControllerBase
             .FirstAsync(p => p.Id == evaluation.ProjectId, cancellationToken);
 
         var newScores = DeserializeScores(correction.NewScoresJson);
+        var oldScores = DeserializeScores(correction.OldScoresJson);
         var now = DateTimeOffset.UtcNow;
+
+        if (normalizedDecision == "Approved")
+        {
+            if (!string.Equals(evaluation.Status, "Published", StringComparison.OrdinalIgnoreCase))
+            {
+                return Conflict(new ProblemDetails { Title = "Evaluation is no longer published", Detail = "The evaluation status changed after the correction request was created.", Status = StatusCodes.Status409Conflict });
+            }
+
+            var currentScores = await (
+                from score in _dbContext.EvaluationScores.AsNoTracking()
+                join criterion in _dbContext.RubricCriteria.AsNoTracking() on score.RubricCriterionId equals criterion.Id
+                where score.EvaluationId == evaluation.Id
+                select new CorrectionScoreSnapshot(criterion.Id, criterion.Name, criterion.MaximumMarks, score.AwardedMarks, score.Comments)
+            ).ToListAsync(cancellationToken);
+            if (!ScoresMatch(oldScores, currentScores))
+            {
+                return Conflict(new ProblemDetails { Title = "Correction request is stale", Detail = "The published marks changed after this request was created. Submit a new request against the current marks.", Status = StatusCodes.Status409Conflict });
+            }
+
+            // Requests created by older clients could contain only the changed
+            // criteria. Reconcile those snapshots against the published set so
+            // omitted criteria keep their values instead of being deleted.
+            if (oldScores.Count == 0 || newScores.Count == 0)
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Title = "Correction snapshot is incomplete",
+                    Detail = "The stored correction does not contain a usable published score set. Reject it and submit a new request.",
+                    Status = StatusCodes.Status409Conflict
+                });
+            }
+
+            var oldScoreByCriterion = oldScores.ToDictionary(score => score.RubricCriterionId);
+            var proposedByCriterion = new Dictionary<Guid, CorrectionScoreSnapshot>();
+            foreach (var proposed in newScores)
+            {
+                if (!oldScoreByCriterion.TryGetValue(proposed.RubricCriterionId, out var oldScore) ||
+                    proposed.AwardedMarks < 0 || proposed.AwardedMarks > oldScore.MaximumMarks ||
+                    !proposedByCriterion.TryAdd(proposed.RubricCriterionId, proposed))
+                {
+                    return Conflict(new ProblemDetails
+                    {
+                        Title = "Correction snapshot is invalid",
+                        Detail = "The stored correction contains an unknown, duplicate, or out-of-range score. Submit a new request.",
+                        Status = StatusCodes.Status409Conflict
+                    });
+                }
+            }
+
+            newScores = oldScores.Select(oldScore =>
+                proposedByCriterion.TryGetValue(oldScore.RubricCriterionId, out var proposed)
+                    ? proposed with
+                    {
+                        CriterionName = oldScore.CriterionName,
+                        MaximumMarks = oldScore.MaximumMarks,
+                        Comments = proposed.Comments ?? oldScore.Comments
+                    }
+                    : oldScore)
+                .OrderBy(score => score.CriterionName)
+                .ToList();
+            correction.NewScoresJson = JsonSerializer.Serialize(newScores, JsonOptions);
+            correction.NewTotal = newScores.Sum(score => score.AwardedMarks);
+
+            // Update existing rows rather than deleting and reinserting the full
+            // set. This avoids transient unique-key conflicts and preserves score
+            // identities for the evaluation's historical readers.
+            var existingScores = await _dbContext.EvaluationScores
+                .Where(s => s.EvaluationId == evaluation.Id)
+                .ToListAsync(cancellationToken);
+            var existingByCriterion = existingScores.ToDictionary(score => score.RubricCriterionId);
+            var newScoreByCriterion = newScores.ToDictionary(score => score.RubricCriterionId);
+
+            foreach (var proposed in newScores)
+            {
+                if (existingByCriterion.TryGetValue(proposed.RubricCriterionId, out var existingScore))
+                {
+                    existingScore.AwardedMarks = proposed.AwardedMarks;
+                    existingScore.Comments = proposed.Comments;
+                }
+                else
+                {
+                    _dbContext.EvaluationScores.Add(new EvaluationScore
+                    {
+                        Id = Guid.NewGuid(),
+                        EvaluationId = evaluation.Id,
+                        RubricCriterionId = proposed.RubricCriterionId,
+                        AwardedMarks = proposed.AwardedMarks,
+                        Comments = proposed.Comments
+                    });
+                }
+            }
+
+            foreach (var existingScore in existingScores)
+            {
+                if (!newScoreByCriterion.ContainsKey(existingScore.RubricCriterionId))
+                {
+                    _dbContext.EvaluationScores.Remove(existingScore);
+                }
+            }
+        }
+
         correction.Status = normalizedDecision;
         correction.ApprovedByUserId = adminUserId.Value;
         correction.ReviewNotes = request.ReviewNotes?.Trim();
         correction.ReviewedAt = now;
-
-        if (normalizedDecision == "Approved")
-        {
-            var existingScores = await _dbContext.EvaluationScores
-                .Where(s => s.EvaluationId == evaluation.Id)
-                .ToListAsync(cancellationToken);
-            _dbContext.EvaluationScores.RemoveRange(existingScores);
-
-            _dbContext.EvaluationScores.AddRange(newScores.Select(s => new EvaluationScore
-            {
-                Id = Guid.NewGuid(),
-                EvaluationId = evaluation.Id,
-                RubricCriterionId = s.RubricCriterionId,
-                AwardedMarks = s.AwardedMarks,
-                Comments = s.Comments
-            }));
-        }
 
         _dbContext.AuditLogs.Add(new AuditLog
         {
@@ -319,7 +448,7 @@ public sealed class EvaluationCorrectionsController : ControllerBase
             Action = $"{normalizedDecision} published mark correction",
             EntityType = "EvaluationCorrection",
             EntityId = correction.Id,
-            Details = $"Published mark correction for \"{project.Title}\" ({correction.OldTotal} -> {correction.NewTotal}) {normalizedDecision.ToLowerInvariant()}.",
+            Details = $"Published mark correction for {project.Title} (from {correction.OldTotal} to {correction.NewTotal}): {normalizedDecision}.",
             CreatedAt = now
         });
 
@@ -347,7 +476,7 @@ public sealed class EvaluationCorrectionsController : ControllerBase
             cancellationToken);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
         var reqUserName = await _dbContext.Users.AsNoTracking()
             .Where(u => u.Id == correction.RequestedByUserId)
@@ -372,6 +501,25 @@ public sealed class EvaluationCorrectionsController : ControllerBase
     {
         var subject = User.FindFirst("sub")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         return Guid.TryParse(subject, out var userId) ? userId : null;
+    }
+
+    private static bool ScoresMatch(
+        IReadOnlyList<CorrectionScoreSnapshot> expected,
+        IReadOnlyList<CorrectionScoreSnapshot> actual)
+    {
+        if (expected.Count != actual.Count ||
+            expected.Select(score => score.RubricCriterionId).Distinct().Count() != expected.Count ||
+            actual.Select(score => score.RubricCriterionId).Distinct().Count() != actual.Count)
+        {
+            return false;
+        }
+
+        var actualByCriterion = actual.ToDictionary(score => score.RubricCriterionId);
+        return expected.All(expectedScore =>
+            actualByCriterion.TryGetValue(expectedScore.RubricCriterionId, out var actualScore) &&
+            actualScore.AwardedMarks == expectedScore.AwardedMarks &&
+            actualScore.MaximumMarks == expectedScore.MaximumMarks &&
+            string.Equals(actualScore.Comments, expectedScore.Comments, StringComparison.Ordinal));
     }
 
     private static IReadOnlyList<CorrectionScoreSnapshot> DeserializeScores(string json) =>

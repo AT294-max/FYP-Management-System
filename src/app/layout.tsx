@@ -1,23 +1,8 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { Fraunces, Inter } from "next/font/google";
 import "./globals.css";
 import { ToastProvider } from "@/hooks/use-toast";
 import { AuthProvider } from "@/hooks/use-auth";
-
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
-  display: "swap",
-});
-
-const fraunces = Fraunces({
-  subsets: ["latin"],
-  variable: "--font-fraunces",
-  style: ["normal", "italic"],
-  axes: ["opsz"],
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: {
@@ -30,7 +15,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${fraunces.variable}`}>
+    <html lang="en">
       <body className="min-h-screen bg-paper text-ink antialiased">
         <ToastProvider>
           <AuthProvider>{children}</AuthProvider>

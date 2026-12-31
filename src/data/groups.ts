@@ -271,7 +271,7 @@ export const evaluations: Evaluation[] = [
   },
 ];
 
-/** Assignment history is append-only: reassignment closes a record, never edits it. */
+/** Reassignment closes the current assignment without rewriting earlier history. */
 export const assignments: AssignmentRecord[] = [
   { id: "asg-1", groupId: "grp-1", advisorId: "adv-1", assignedBy: "usr-admin", assignedAt: "2026-02-12T11:00:00" },
   { id: "asg-2", groupId: "grp-2", advisorId: "adv-3", assignedBy: "usr-admin", assignedAt: "2026-02-09T09:30:00", endedAt: "2026-03-02T10:00:00", reason: "Workload rebalancing across sections." },

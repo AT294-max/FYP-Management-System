@@ -5,6 +5,7 @@ import { Award, Check, CheckCircle2, FileEdit, Plus, X } from "lucide-react";
 import { Pagination } from "@/components/admin/pagination";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, SearchInput, StatusBadge, Textarea } from "@/components/ui";
 import { useToast } from "@/hooks/use-toast";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import type { PagedResponse } from "@/services/admin-api";
 import {
   createAdminRubricCriterion,
@@ -32,8 +33,6 @@ export default function ResultsPage() {
   const [evaluationsByProject, setEvaluationsByProject] = useState<Record<string, EvaluationRecord[]>>({});
   const [rubric, setRubric] = useState<RubricCriterionRecord[]>([]);
   const [corrections, setCorrections] = useState<EvaluationCorrectionRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -55,34 +54,25 @@ export default function ResultsPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void Promise.all([
-      getAdminProjects(page, PAGE_SIZE, debouncedSearch || undefined),
-      getAdminRubric(),
-      getAdminCorrectionRequests().catch(() => [] as EvaluationCorrectionRecord[]),
-    ])
-      .then(async ([response, rubricList, corrRows]) => {
-        const pairs = await Promise.all(
-          response.items.map(async project => [project.id, await getProjectEvaluations(project.id)] as const),
-        );
-        if (active) {
-          setProjectsPage(response);
-          setEvaluationsByProject(Object.fromEntries(pairs));
-          setRubric(rubricList);
-          setCorrections(corrRows);
-        }
-      })
-      .catch(reason => {
-        if (active) setError(reason instanceof Error ? reason.message : "Could not load evaluation results.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, [page, debouncedSearch, reloadKey]);
+  const { loading, error } = useRemoteRequest(
+    async isActive => {
+      const [response, rubricList, corrRows] = await Promise.all([
+        getAdminProjects(page, PAGE_SIZE, debouncedSearch || undefined),
+        getAdminRubric(),
+        getAdminCorrectionRequests(),
+      ]);
+      const pairs = await Promise.all(
+        response.items.map(async project => [project.id, await getProjectEvaluations(project.id)] as const),
+      );
+      if (isActive()) {
+        setProjectsPage(response);
+        setEvaluationsByProject(Object.fromEntries(pairs));
+        setRubric(rubricList);
+        setCorrections(corrRows);
+      }
+    },
+    [page, debouncedSearch, reloadKey],
+  );
 
   const handlePublish = async (evaluation: EvaluationRecord, projectTitle: string) => {
     setPublishingId(evaluation.id);
@@ -188,7 +178,7 @@ export default function ResultsPage() {
         </div>
       </div>
 
-      <Card>
+      {!error ? (<Card>
         <CardHeader title="Active rubric criteria" subtitle={`${rubric.length} criteria · ${rubric.reduce((s, r) => s + r.maximumMarks, 0)} total marks`} />
         {rubric.length === 0 ? (
           <p className="px-5 py-4 text-sm text-ink-soft">No active rubric criteria configured yet. Add criteria so advisors can score projects.</p>
@@ -199,10 +189,10 @@ export default function ResultsPage() {
             ))}
           </div>
         )}
-      </Card>
+      </Card>) : null}
 
-      <Card>
-        <CardHeader title="Published-mark correction requests" subtitle="Audited mark adjustment workflow for published evaluations" />
+      {!error ? (<Card>
+        <CardHeader title="Published-mark correction requests" subtitle="Requests to adjust marks in published evaluations" />
         {corrections.length === 0 ? (
           <p className="px-5 py-4 text-sm text-ink-soft">No correction requests have been filed.</p>
         ) : (
@@ -244,11 +234,11 @@ export default function ResultsPage() {
             ))}
           </ul>
         )}
-      </Card>
+      </Card>) : null}
 
       {loading ? <p role="status" className="text-sm text-ink-soft">Loading evaluations…</p> : null}
       {error ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}<button type="button" className="ml-3 font-semibold underline" onClick={() => setReloadKey(key => key + 1)}>Retry</button></div> : null}
-      {!loading && !error && evaluations.length === 0 ? <Card className="p-6"><EmptyState icon={<Award className="h-5 w-5" />} title="No evaluations" body="There are no evaluation records for matching projects." /></Card> : null}
+      {!loading && !error && evaluations.length === 0 ? <Card className="p-6"><EmptyState icon={<Award className="h-5 w-5" />} title="No evaluations" body="No evaluations have been submitted for matching projects." /></Card> : null}
       {!loading && !error ? evaluations.map(({ project, evaluation }) => {
         const totalAwarded = evaluation.scores.reduce((sum, s) => sum + s.awardedMarks, 0);
         const totalMax = evaluation.scores.reduce((sum, s) => sum + s.maximumMarks, 0);
@@ -258,7 +248,7 @@ export default function ResultsPage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h3 className="font-display text-lg font-semibold text-ink">{project.title}</h3>
-                <p className="mt-1 text-xs text-ink-soft">Project {project.id} · submission {evaluation.submissionId}</p>
+                <p className="mt-1 text-xs text-ink-soft">Project evaluation · {evaluation.scores.length} criteria</p>
               </div>
               <div className="flex items-center gap-2">
                 {totalMax > 0 ? <Badge tone="brand">{totalAwarded} / {totalMax}</Badge> : null}

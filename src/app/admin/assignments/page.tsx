@@ -5,6 +5,7 @@ import { ArrowLeftRight, Users } from "lucide-react";
 import { Pagination } from "@/components/admin/pagination";
 import { Avatar, Badge, Button, Card, EmptyState, SearchInput, Select, StatusBadge, tdClass, thClass } from "@/components/ui";
 import { useToast } from "@/hooks/use-toast";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { getAdvisors, type PagedResponse } from "@/services/admin-api";
 import { assignAdvisor, getAdminGroups, type GroupWorkflow } from "@/services/lifecycle-api";
 
@@ -18,8 +19,6 @@ export default function AssignmentsPage() {
   const [groupsPage, setGroupsPage] = useState<PagedResponse<GroupWorkflow> | null>(null);
   const [advisors, setAdvisors] = useState<Array<{ id: string; label: string }>>([]);
   const [selected, setSelected] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -29,27 +28,17 @@ export default function AssignmentsPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void Promise.all([
+  const { loading, error } = useRemoteRequest(
+    isActive => Promise.all([
       getAdminGroups(page, PAGE_SIZE, "Active", undefined, debouncedSearch || undefined),
       getAdvisors({ page: 1, pageSize: 100, isActive: true }),
-    ])
-      .then(([groupPage, advisorPage]) => {
-        if (!active) return;
-        setGroupsPage(groupPage);
-        setAdvisors(advisorPage.items.map(item => ({ id: item.id, label: `${item.fullName} · ${item.department}` })));
-      })
-      .catch(reason => {
-        if (active) setError(reason instanceof Error ? reason.message : "Could not load assignment records.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, [page, debouncedSearch, reloadKey]);
+    ]).then(([groupPage, advisorPage]) => {
+      if (!isActive()) return;
+      setGroupsPage(groupPage);
+      setAdvisors(advisorPage.items.map(item => ({ id: item.id, label: `${item.fullName} · ${item.department}` })));
+    }),
+    [page, debouncedSearch, reloadKey],
+  );
 
   const groups = groupsPage?.items ?? [];
 
@@ -60,7 +49,7 @@ export default function AssignmentsPage() {
     setActionError(null);
     try {
       await assignAdvisor(groupId, advisorId);
-      toast("success", "Advisor assigned", "Advisor assignment has been recorded.");
+      toast("success", "Advisor assigned", "Advisor assignment saved.");
       setReloadKey(key => key + 1);
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : "Could not assign advisor.");
@@ -73,7 +62,7 @@ export default function AssignmentsPage() {
     <div className="mx-auto max-w-6xl space-y-5">
       <div>
         <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Advisor assignment</h2>
-        <p className="mt-1 text-sm text-ink-soft">Assign active advisors to active groups. Previous assignments are preserved in the database.</p>
+        <p className="mt-1 text-sm text-ink-soft">Assign active advisors to active groups. Previous assignments are kept for reference.</p>
       </div>
       {actionError ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{actionError}</div> : null}
       <Card>

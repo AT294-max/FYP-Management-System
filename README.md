@@ -14,7 +14,7 @@ A full-stack **Final Year Project (FYP) Management System** designed for univers
 - **Structured Reviews & Milestones:** Advisors review submissions (`Approved`, `RevisionRequested`, `Rejected`) with written comments, manage internal project milestones, and submit deadline change requests for Admin approval.
 - **Criterion-Based Evaluation & Publication Gating:** Advisors score projects against active rubric criteria (`Draft` / `Submitted`). Marks remain hidden from students until an Administrator officially publishes them (`Published`). Post-publication mark corrections follow a formal request-and-approval workflow (`EvaluationCorrections`).
 - **Notifications & Audit Trail:** Durable in-app notifications with unread deduplication (`NotificationService`) and an immutable `AuditLogs` trail of administrative and academic actions.
-- **Integrated Data Structures & Algorithms (DSA):** Production-integrated DSA services in both C# (`StatusTransitionValidator`, `StudentLookupIndex`, `DeadlinePriorityService` min-heap, `ProjectSortService`, FIFO `NotificationService` queue) and TypeScript (AVL milestone index, binary min-heap priority queue, binary search, prefix trie, lifecycle graph/DAG).
+- **Integrated Data Structures & Algorithms (DSA):** Production-integrated DSA services in both C# (`StatusTransitionValidator`, `StudentLookupIndex`, `DeadlinePriorityService` min-heap, `ProjectSortService`, FIFO `NotificationService` queue) and TypeScript (AVL milestone index, binary min-heap priority queue, binary search, and prefix trie).
 
 ---
 

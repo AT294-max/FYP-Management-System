@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import Link from "next/link";
 import { ArrowRight, Award, CalendarCheck, FileText, FileUp, Lightbulb, MessageSquareText, Target } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
@@ -27,39 +28,26 @@ export default function StudentDashboard() {
   const [milestones, setMilestones] = useState<MilestoneRecord[]>([]);
   const [submissions, setSubmissions] = useState<SubmissionRecord[]>([]);
   const [publishedEvaluations, setPublishedEvaluations] = useState<EvaluationRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-
-    void Promise.all([getMyGroups(), getMyProjects()])
-      .then(async ([groupRows, projectRows]) => {
-        const activeProjects = projectRows;
-        const [milestoneLists, submissionLists, evalLists] = await Promise.all([
-          Promise.all(activeProjects.map(p => getProjectMilestones(p.id).catch(() => [] as MilestoneRecord[]))),
-          Promise.all(activeProjects.map(p => getProjectSubmissionHistory(p.id).catch(() => [] as SubmissionRecord[]))),
-          Promise.all(activeProjects.map(p => getStudentProjectEvaluations(p.id).catch(() => [] as EvaluationRecord[]))),
-        ]);
-        if (!active) return;
-        setGroups(groupRows);
-        setProjects(projectRows);
-        setMilestones(milestoneLists.flat());
-        setSubmissions(submissionLists.flat());
-        setPublishedEvaluations(evalLists.flat());
-      })
-      .catch(reason => {
-        if (active) setError(reason instanceof Error ? reason.message : "Could not load your dashboard.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => { active = false; };
-  }, [reloadKey]);
+  const { loading, error } = useRemoteRequest(
+    async isActive => {
+      const [groupRows, projectRows] = await Promise.all([getMyGroups(), getMyProjects()]);
+      const activeProjects = projectRows;
+      const [milestoneLists, submissionLists, evalLists] = await Promise.all([
+        Promise.all(activeProjects.map(p => getProjectMilestones(p.id))),
+        Promise.all(activeProjects.map(p => getProjectSubmissionHistory(p.id))),
+        Promise.all(activeProjects.map(p => getStudentProjectEvaluations(p.id))),
+      ]);
+      if (!isActive()) return;
+      setGroups(groupRows);
+      setProjects(projectRows);
+      setMilestones(milestoneLists.flat());
+      setSubmissions(submissionLists.flat());
+      setPublishedEvaluations(evalLists.flat());
+    },
+    [reloadKey],
+  );
 
   const activeGroup = groups.find(g => g.status.toLowerCase() === "active");
   const pendingProposal = groups.find(g => g.formationMethod === "StudentProposal" && g.status.toLowerCase() === "pending");
@@ -68,7 +56,7 @@ export default function StudentDashboard() {
   const doneMilestones = milestones.filter(m => m.status.toLowerCase() === "completed").length;
   const progressPct = milestones.length > 0 ? Math.round((doneMilestones / milestones.length) * 100) : 0;
 
-  // DSA: Binary Min-Heap orders open milestones by earliest due date first.
+  // Keep the earliest open milestones first.
   const openMilestones = useMemo(
     () => orderByDateAsc(milestones.filter(m => m.status.toLowerCase() !== "completed"), m => m.dueDate).slice(0, 5),
     [milestones],
@@ -150,7 +138,7 @@ export default function StudentDashboard() {
                   {project?.title ?? activeGroup.projectTitle ?? "Project details pending"}
                 </h3>
                 <p className="mt-2 line-clamp-2 max-w-2xl text-sm leading-relaxed text-ink-soft">
-                  {project?.description ?? activeGroup.projectDescription ?? "No project description recorded yet."}
+                  {project?.description ?? activeGroup.projectDescription ?? "No project description provided yet."}
                 </p>
                 <div className="mt-4 max-w-md">
                   <div className="flex items-center justify-between text-xs font-medium text-ink-soft">
@@ -209,7 +197,7 @@ export default function StudentDashboard() {
             <Card>
               <CardHeader
                 title="Upcoming milestones"
-                subtitle="Ordered by due date (min-heap)"
+                subtitle="Ordered by due date"
                 action={
                   <Link href="/student/milestones" className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-700 hover:text-brand-800">
                     All milestones <ArrowRight className="h-3.5 w-3.5" />
@@ -252,7 +240,7 @@ export default function StudentDashboard() {
               />
               <ul className="divide-y divide-line/70">
                 {recentFeedback.length === 0 ? (
-                  <li className="px-5 py-6 text-sm text-ink-soft sm:px-6">No advisor reviews recorded yet.</li>
+                  <li className="px-5 py-6 text-sm text-ink-soft sm:px-6">No advisor feedback yet.</li>
                 ) : (
                   recentFeedback.map(({ submission, review }) => (
                     <li key={review.id} className="px-5 py-4 sm:px-6">
