@@ -304,13 +304,10 @@ public sealed class AdminUsersController : ControllerBase
         var student = await _dbContext.Students.FirstOrDefaultAsync(s => s.UserId == userId, cancellationToken);
         var advisor = await _dbContext.Advisors.FirstOrDefaultAsync(a => a.UserId == userId, cancellationToken);
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-
         var records = await GetAssociatedRecordsSummaryAsync(userId, student?.Id, advisor?.Id, cancellationToken);
         var (canDelete, restrictionReason) = EvaluatePermanentDeletion(user.Id, user.Role, records);
         if (!canDelete)
         {
-            await transaction.RollbackAsync(cancellationToken);
             return Conflict(new ProblemDetails
             {
                 Title = "Cannot permanently delete user with academic records",
@@ -319,52 +316,84 @@ public sealed class AdminUsersController : ControllerBase
             });
         }
 
-        var notifications = await _dbContext.Notifications
-            .Where(n => n.UserId == userId)
-            .ToListAsync(cancellationToken);
-        if (notifications.Count > 0)
+        // Step 1: Ban the user in Supabase Auth before modifying PostgreSQL so they cannot sign in or refresh tokens.
+        var banResult = await _supabaseAdmin.SetUserBannedAsync(userId, true, cancellationToken);
+        if (!banResult.Succeeded)
         {
-            _dbContext.Notifications.RemoveRange(notifications);
+            return StatusCode(banResult.StatusCode, new ProblemDetails
+            {
+                Title = banResult.ErrorTitle ?? "Authentication lock failed",
+                Detail = banResult.ErrorDetail ?? "Could not lock user in Supabase Auth before deletion.",
+                Status = banResult.StatusCode
+            });
         }
 
-        var actorLogs = await _dbContext.AuditLogs
-            .Where(a => a.ActorUserId == userId)
-            .ToListAsync(cancellationToken);
-        foreach (var log in actorLogs)
+        // Step 2: Remove application profile and commit PostgreSQL transaction BEFORE deleting from auth.users
+        // so FK_Users_auth_users_Id does not block or deadlock Supabase Auth's DELETE on auth.users.
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
         {
-            log.ActorUserId = null;
+            var notifications = await _dbContext.Notifications
+                .Where(n => n.UserId == userId)
+                .ToListAsync(cancellationToken);
+            if (notifications.Count > 0)
+            {
+                _dbContext.Notifications.RemoveRange(notifications);
+            }
+
+            var actorLogs = await _dbContext.AuditLogs
+                .Where(a => a.ActorUserId == userId)
+                .ToListAsync(cancellationToken);
+            foreach (var log in actorLogs)
+            {
+                log.ActorUserId = null;
+            }
+
+            if (student is not null) _dbContext.Students.Remove(student);
+            if (advisor is not null) _dbContext.Advisors.Remove(advisor);
+            _dbContext.Users.Remove(user);
+
+            _dbContext.AuditLogs.Add(new AuditLog
+            {
+                Id = Guid.NewGuid(),
+                ActorUserId = currentUserId,
+                Action = "Deleted user account",
+                EntityType = "User",
+                EntityId = user.Id,
+                Details = $"Permanently deleted {user.Role} account for {user.FullName} ({user.Email}).",
+                CreatedAt = DateTimeOffset.UtcNow
+            });
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            if (user.IsActive)
+            {
+                await _supabaseAdmin.SetUserBannedAsync(userId, false, CancellationToken.None);
+            }
+            throw;
         }
 
-        if (student is not null) _dbContext.Students.Remove(student);
-        if (advisor is not null) _dbContext.Advisors.Remove(advisor);
-        _dbContext.Users.Remove(user);
-
-        _dbContext.AuditLogs.Add(new AuditLog
-        {
-            Id = Guid.NewGuid(),
-            ActorUserId = currentUserId,
-            Action = "Deleted user account",
-            EntityType = "User",
-            EntityId = user.Id,
-            Details = $"Permanently deleted {user.Role} account for {user.FullName} ({user.Email}).",
-            CreatedAt = DateTimeOffset.UtcNow
-        });
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
+        // Step 3: Delete user from Supabase Auth (with one retry on transient failure).
         var authResult = await _supabaseAdmin.DeleteUserStrictAsync(userId, cancellationToken);
         if (!authResult.Succeeded)
         {
-            await transaction.RollbackAsync(CancellationToken.None);
+            authResult = await _supabaseAdmin.DeleteUserStrictAsync(userId, cancellationToken);
+        }
+
+        if (!authResult.Succeeded)
+        {
             return StatusCode(authResult.StatusCode, new ProblemDetails
             {
-                Title = authResult.ErrorTitle ?? "Authentication removal failed",
-                Detail = authResult.ErrorDetail ?? "Could not remove user from authentication provider.",
+                Title = authResult.ErrorTitle ?? "Authentication removal incomplete",
+                Detail = $"{authResult.ErrorDetail ?? "Could not remove user from Supabase Auth."} The application profile has been removed and the authentication account is disabled.",
                 Status = authResult.StatusCode
             });
         }
 
-        await transaction.CommitAsync(cancellationToken);
         return NoContent();
     }
 
@@ -398,6 +427,18 @@ public sealed class AdminUsersController : ControllerBase
 
         var redirectTo = _configuration["Supabase:PasswordResetRedirectUrl"]
             ?? _configuration["SUPABASE_PASSWORD_RESET_REDIRECT_URL"];
+
+        if (string.IsNullOrWhiteSpace(redirectTo))
+        {
+            var firstOrigin = _configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+                ?.FirstOrDefault(origin => !string.IsNullOrWhiteSpace(origin))
+                ?.Trim()
+                .TrimEnd('/');
+            if (!string.IsNullOrWhiteSpace(firstOrigin))
+            {
+                redirectTo = $"{firstOrigin}/reset-password";
+            }
+        }
 
         var result = await _supabaseAdmin.SendPasswordResetEmailAsync(user.Email, redirectTo, cancellationToken);
         if (!result.Succeeded)

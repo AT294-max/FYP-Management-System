@@ -190,6 +190,8 @@ public sealed class SupabaseAuthAdminService : ISupabaseAuthAdminService
         using var request = new HttpRequestMessage(HttpMethod.Delete, $"{supabaseUrl}/auth/v1/admin/users/{userId}");
         request.Headers.Add("apikey", serviceRoleKey);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", serviceRoleKey);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
 
         try
         {
@@ -197,8 +199,18 @@ public sealed class SupabaseAuthAdminService : ISupabaseAuthAdminService
             var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
             if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.NotFound)
             {
+                _logger.LogWarning(
+                    "Supabase Auth user deletion failed for {UserId} with status {StatusCode}.",
+                    userId,
+                    (int)response.StatusCode);
                 var (errorTitle, errorDetail) = ParseSupabaseError(response.StatusCode, responseBody);
-                return SupabaseAuthAdminResult.Failure(StatusCodes.Status502BadGateway, errorTitle, errorDetail);
+                var mappedStatus = response.StatusCode switch
+                {
+                    HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => StatusCodes.Status503ServiceUnavailable,
+                    HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity => StatusCodes.Status400BadRequest,
+                    _ => StatusCodes.Status502BadGateway
+                };
+                return SupabaseAuthAdminResult.Failure(mappedStatus, errorTitle, errorDetail);
             }
 
             return new SupabaseAuthAdminResult(true, userId, StatusCodes.Status200OK, null, null);

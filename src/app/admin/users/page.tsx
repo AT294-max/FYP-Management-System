@@ -502,11 +502,40 @@ export default function AdminUsersPage() {
                   <p className="mt-1 text-sm font-semibold text-ink">{detailData.department}</p>
                 </div>
               ) : null}
-              <div className="rounded-xl border border-line p-3.5">
-                <p className="text-xs font-medium text-ink-soft">Credentials & security</p>
-                <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-                  Passwords are encrypted and never viewable. Use password reset to send a recovery link to the user&apos;s email.
-                </p>
+              <div className="rounded-xl border border-line p-3.5 sm:col-span-2">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">Credentials &amp; Security</p>
+                    <dl className="mt-2.5 grid gap-x-8 gap-y-1.5 text-xs sm:grid-cols-2">
+                      <div className="flex items-center justify-between gap-3 sm:justify-start">
+                        <dt className="text-ink-soft">Password:</dt>
+                        <dd className="font-semibold text-ink">Protected</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 sm:justify-start">
+                        <dt className="text-ink-soft">Existing password:</dt>
+                        <dd className="font-semibold text-ink">Not retrievable</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 sm:justify-start">
+                        <dt className="text-ink-soft">Password management:</dt>
+                        <dd className="font-semibold text-ink">Reset password</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 sm:justify-start">
+                        <dt className="text-ink-soft">Reset action:</dt>
+                        <dd className="font-semibold text-ink">Send recovery email</dd>
+                      </div>
+                    </dl>
+                  </div>
+                  {detailData.role !== "admin" && currentUser?.id !== detailData.userId ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!detailData.isActive}
+                      onClick={() => setResetTarget(detailData)}
+                    >
+                      <KeyRound className="h-3.5 w-3.5" /> Reset password
+                    </Button>
+                  ) : null}
+                </div>
               </div>
             </div>
 

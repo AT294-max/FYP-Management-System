@@ -13,6 +13,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("AdminUsersControllerTests.SecurityAttributesAndDtos", () => { AdminUsersControllerTests.SecurityAttributesAndDtos_EnforceAdminPolicyRateLimitingAndNoPasswordExposure(); return Task.CompletedTask; }),
     ("AdminUsersControllerTests.InvalidInputs", AdminUsersControllerTests.InvalidInputs_ReturnBadRequest_WithoutTouchingDatabase),
     ("AdminUsersControllerTests.PostgreSqlRolledBackSuite", AdminUsersControllerTests.RunPostgreSqlRolledBackTestsAsync),
+    ("AdminUsersControllerTests.DisposableSupabaseLifecycle", AdminUsersControllerTests.DisposableSupabaseLifecycle_CreateDeactivateReactivateAndDelete),
     ("WorkflowAuthorizationTests.PostgreSqlRolledBackSuite", WorkflowAuthorizationTests.RunAllPostgreSqlRolledBackTestsAsync)
 };
 

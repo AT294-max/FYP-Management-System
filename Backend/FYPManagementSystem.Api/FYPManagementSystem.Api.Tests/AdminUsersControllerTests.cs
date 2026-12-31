@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FYPManagementSystem.Api.Tests;
 
@@ -220,6 +221,120 @@ public static class AdminUsersControllerTests
         finally
         {
             await tx.RollbackAsync();
+        }
+    }
+
+    public static async Task DisposableSupabaseLifecycle_CreateDeactivateReactivateAndDelete()
+    {
+        var config = new ConfigurationBuilder()
+            .AddUserSecrets(typeof(ApplicationDbContext).Assembly, optional: true)
+            .AddEnvironmentVariables()
+            .Build();
+        var connStr = config.GetConnectionString("DefaultConnection");
+        var serviceRoleKey = config["Supabase:ServiceRoleKey"] ?? config["SUPABASE_SERVICE_ROLE_KEY"];
+        if (string.IsNullOrWhiteSpace(connStr) || string.IsNullOrWhiteSpace(serviceRoleKey))
+        {
+            Console.WriteLine("[SKIP] Disposable Supabase lifecycle test skipped (DefaultConnection or ServiceRoleKey not configured).");
+            return;
+        }
+
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseNpgsql(connStr)
+            .Options;
+
+        await using var db = new ApplicationDbContext(options);
+        var adminUser = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.IsActive && u.Role == "admin");
+        if (adminUser is null)
+        {
+            Console.WriteLine("[SKIP] Disposable Supabase lifecycle test skipped (no active admin user found).");
+            return;
+        }
+
+        using var httpClient = new HttpClient();
+        var supabaseAdmin = new SupabaseAuthAdminService(httpClient, config, NullLogger<SupabaseAuthAdminService>.Instance);
+
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var email = $"disposable-{tag}@example.com";
+        var regNo = $"TEST-{tag.ToUpperInvariant()}";
+
+        var directoryController = new DirectoryController(db, supabaseAdmin);
+        var adminIdentity = new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.NameIdentifier, adminUser.Id.ToString()),
+            new Claim("sub", adminUser.Id.ToString()),
+            new Claim(ClaimTypes.Role, "admin")
+        ], "TestAuth");
+        directoryController.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(adminIdentity) }
+        };
+
+        Guid? createdUserId = null;
+        try
+        {
+            // 1. Create disposable student in Supabase Auth + PostgreSQL
+            var createRes = await directoryController.CreateStudent(
+                new CreateStudentRequest("Disposable Verify Student", email, "TempPass123!", regNo, "Computer Science"),
+                CancellationToken.None);
+            var createdDto = TestAssert.IsCreated<StudentListItemDto>(createRes.Result);
+
+            var createdUser = await db.Users.AsNoTracking().FirstAsync(u => u.Email == email);
+            createdUserId = createdUser.Id;
+
+            var usersController = new AdminUsersController(db, supabaseAdmin, config)
+            {
+                ControllerContext = directoryController.ControllerContext
+            };
+
+            // 2. Deactivate and verify ActiveUserAuthorizationHandler blocks access
+            var deactivateRes = await usersController.UpdateUserStatus(createdUser.Id, new UpdateUserStatusRequest(false), CancellationToken.None);
+            var deactivatedObj = TestAssert.IsType<OkObjectResult>(deactivateRes.Result);
+            var deactivatedDto = TestAssert.IsType<AdminUserListItemDto>(deactivatedObj.Value);
+            TestAssert.True(!deactivatedDto.IsActive, "Disposable user should be inactive.");
+
+            var activeHandler = new ActiveUserAuthorizationHandler(db);
+            var activeCtx = new AuthorizationHandlerContext(
+                [new ActiveUserRequirement()],
+                new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", createdUser.Id.ToString())], "TestAuth")),
+                null);
+            await ((IAuthorizationHandler)activeHandler).HandleAsync(activeCtx);
+            TestAssert.True(!activeCtx.HasSucceeded, "Deactivated user must fail ActiveUserRequirement.");
+
+            // 3. Reactivate
+            var reactivateRes = await usersController.UpdateUserStatus(createdUser.Id, new UpdateUserStatusRequest(true), CancellationToken.None);
+            var reactivatedObj = TestAssert.IsType<OkObjectResult>(reactivateRes.Result);
+            var reactivatedDto = TestAssert.IsType<AdminUserListItemDto>(reactivatedObj.Value);
+            TestAssert.True(reactivatedDto.IsActive, "Disposable user should be active again.");
+
+            // 4. Permanently delete (must return 204 NoContent, NOT 501)
+            var deleteRes = await usersController.DeleteUser(createdUser.Id, CancellationToken.None);
+            TestAssert.IsType<NoContentResult>(deleteRes);
+
+            var stillExists = await db.Users.AsNoTracking().AnyAsync(u => u.Id == createdUser.Id);
+            TestAssert.True(!stillExists, "Deleted user must no longer exist in PostgreSQL.");
+            createdUserId = null;
+        }
+        finally
+        {
+            if (createdUserId.HasValue)
+            {
+                var s = await db.Students.FirstOrDefaultAsync(x => x.UserId == createdUserId.Value);
+                if (s is not null) db.Students.Remove(s);
+                var u = await db.Users.FirstOrDefaultAsync(x => x.Id == createdUserId.Value);
+                if (u is not null) db.Users.Remove(u);
+                await db.SaveChangesAsync();
+                await supabaseAdmin.DeleteUserAsync(createdUserId.Value, CancellationToken.None);
+            }
+
+            // Clean up audit logs created by this disposable test
+            var testLogs = await db.AuditLogs
+                .Where(a => a.Details != null && (a.Details.Contains(email) || a.Details.Contains(regNo) || a.Details.Contains("Disposable Verify Student")))
+                .ToListAsync();
+            if (testLogs.Count > 0)
+            {
+                db.AuditLogs.RemoveRange(testLogs);
+                await db.SaveChangesAsync();
+            }
         }
     }
 }
