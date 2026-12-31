@@ -13,14 +13,14 @@ export function Footer() {
               Ready to run your FYP semester <em className="italic text-brand-300">properly?</em>
             </h2>
             <p className="mt-2 max-w-lg text-sm leading-relaxed text-brand-200/90">
-              Sign in to the Student, Advisor, or Administrator portal with your registered university or demo account.
+              Access your dedicated workspace to manage Final Year Project activities and collaborate with your academic team.
             </p>
           </div>
           <Link
             href="/login"
             className="group inline-flex shrink-0 items-center gap-2.5 rounded-xl bg-cream px-6 py-3.5 text-[15px] font-semibold text-brand-950 transition-all duration-300 hover:-translate-y-0.5 hover:bg-white"
           >
-            Open the demo portals
+            Access Your Portal
             <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
           </Link>
         </div>

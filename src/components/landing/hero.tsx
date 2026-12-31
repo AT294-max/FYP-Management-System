@@ -13,7 +13,7 @@ function ProductPreview() {
           <span className="h-2.5 w-2.5 rounded-full bg-stone-300" />
           <span className="h-2.5 w-2.5 rounded-full bg-stone-300" />
           <span className="h-2.5 w-2.5 rounded-full bg-brand-400" />
-          <span className="ml-3 rounded-md bg-white px-2.5 py-1 text-[10px] font-medium text-stone-500 ring-1 ring-line">portal.fypms.demo/advisor</span>
+          <span className="ml-3 rounded-md bg-white px-2.5 py-1 text-[10px] font-medium text-stone-500 ring-1 ring-line">portal.fypms.edu/advisor</span>
         </div>
         <div className="flex">
           {/* mini sidebar */}
