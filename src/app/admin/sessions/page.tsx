@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { CalendarClock, Check, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { Pagination } from "@/components/admin/pagination";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, StatusBadge, Textarea } from "@/components/ui";
@@ -18,8 +19,6 @@ export default function SessionsPage() {
   const [deadlineRequests, setDeadlineRequests] = useState<DeadlineChangeRequestRecord[]>([]);
   const [page, setPage] = useState(1);
   const [projectFilter, setProjectFilter] = useState("all");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -53,32 +52,22 @@ export default function SessionsPage() {
 
   const [reviewingReqId, setReviewingReqId] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void Promise.all([
+  const { loading, error } = useRemoteRequest(
+    isActive => Promise.all([
       getAdminSessions(),
       getAdminProjects(1, 100),
       getAdminMilestones(page, PAGE_SIZE, projectFilter === "all" ? undefined : projectFilter),
-      getAdminDeadlineRequests().catch(() => [] as DeadlineChangeRequestRecord[]),
-    ])
-      .then(([sessionList, projectPage, milestoneResult, reqRows]) => {
-        if (!active) return;
-        setSessions(sessionList);
-        setProjects(projectPage.items);
-        setMilestonesPage(milestoneResult);
-        setDeadlineRequests(reqRows);
-        if (!projectId && projectPage.items.length) setProjectId(projectPage.items[0].id);
-      })
-      .catch(reason => {
-        if (active) setError(reason instanceof Error ? reason.message : "Could not load sessions and milestones.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, [page, projectFilter, reloadKey]);
+      getAdminDeadlineRequests(),
+    ]).then(([sessionList, projectPage, milestoneResult, reqRows]) => {
+      if (!isActive()) return;
+      setSessions(sessionList);
+      setProjects(projectPage.items);
+      setMilestonesPage(milestoneResult);
+      setDeadlineRequests(reqRows);
+      setProjectId(current => current || projectPage.items[0]?.id || "");
+    }),
+    [page, projectFilter, reloadKey],
+  );
 
   const milestones = milestonesPage?.items ?? [];
 
@@ -245,7 +234,9 @@ export default function SessionsPage() {
           title="Deadline change requests"
           subtitle="Advisor requests to adjust official milestone due dates"
         />
-        {!loading && deadlineRequests.length === 0 ? (
+        {error ? (
+          <p role="alert" className="p-6 text-sm text-red-700">Deadline change requests are unavailable.</p>
+        ) : !loading && deadlineRequests.length === 0 ? (
           <div className="p-6">
             <EmptyState icon={<CalendarClock className="h-5 w-5" />} title="No deadline change requests" body="Requests submitted by advisors will appear here for approval." />
           </div>
@@ -302,7 +293,7 @@ export default function SessionsPage() {
       {actionError ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{actionError}</p> : null}
 
       <Card>
-        <CardHeader title="Project milestones" subtitle={`${milestonesPage?.totalCount ?? 0} total records`} />
+        <CardHeader title="Project milestones" subtitle={`${milestonesPage?.totalCount ?? 0} total milestones`} />
         {loading ? <p role="status" className="p-5 text-sm text-ink-soft">Loading milestones…</p> : null}
         {error ? <div className="p-5 text-sm text-red-700">{error}<button type="button" className="ml-3 underline" onClick={() => setReloadKey(key => key + 1)}>Retry</button></div> : null}
         {!loading && !error && !milestones.length ? <div className="p-6"><EmptyState icon={<CalendarClock className="h-5 w-5" />} title="No milestones" body="Create a milestone for an existing project." /></div> : null}

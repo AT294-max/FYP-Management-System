@@ -40,7 +40,7 @@ public sealed class StudentProjectsController : ControllerBase
         var projects = await _dbContext.Projects
             .AsNoTracking()
             .Where(project => _dbContext.GroupMembers.Any(member =>
-                member.GroupId == project.GroupId && member.Student.UserId == userId.Value && member.Status != "Removed"))
+                member.GroupId == project.GroupId && member.Student.UserId == userId.Value && member.Status == "Active"))
             .OrderByDescending(project => project.CreatedAt)
             .ThenBy(project => project.Id)
             .Select(project => new ProjectDto(project.Id, project.GroupId, project.Title, project.Description,
@@ -222,7 +222,7 @@ public sealed class StudentProjectsController : ControllerBase
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid project fields",
-                Detail = "Title is required (max 200 chars); description, objectives, and methodology must not exceed 2000 characters.",
+                Detail = "Enter a title of 200 characters or fewer; descriptions, objectives, and methodology must each be 2,000 characters or fewer.",
                 Status = StatusCodes.Status400BadRequest
             });
         }
@@ -280,10 +280,16 @@ public sealed class StudentProjectsController : ControllerBase
         var userId = GetSubjectUserId();
         if (!userId.HasValue) return Forbid();
 
-        var normalizedType = type?.Trim() ?? string.Empty;
-        if (normalizedType.Length is < 1 or > 50)
+        var normalizedType = (type?.Trim() ?? string.Empty).ToLowerInvariant() switch
         {
-            return BadRequest(new ProblemDetails { Title = "Invalid submission type", Detail = "Submission type must be 1–50 characters.", Status = StatusCodes.Status400BadRequest });
+            "proposal" => "Proposal",
+            "progress" => "Progress",
+            "final" => "Final",
+            _ => string.Empty
+        };
+        if (normalizedType is not ("Proposal" or "Progress" or "Final"))
+        {
+            return BadRequest(new ProblemDetails { Title = "Invalid submission type", Detail = "Choose Proposal, Progress, or Final.", Status = StatusCodes.Status400BadRequest });
         }
 
         if (!SubmissionFileStorage.TryValidateFile(file, out var extension, out var contentType, out var fileError))
@@ -310,91 +316,95 @@ public sealed class StudentProjectsController : ControllerBase
             }
         }
 
-        var storageKey = await _fileStorage.SaveAsync(projectId, file!, extension, cancellationToken);
-        var safeFileName = Path.GetFileName(file!.FileName);
-        if (safeFileName.Length > 100) safeFileName = safeFileName[..100];
-
-        var now = DateTimeOffset.UtcNow;
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-
-        var latestVersion = await _dbContext.Submissions
-            .Where(s => s.ProjectId == projectId && s.Type == normalizedType)
-            .Select(s => (int?)s.Version)
-            .MaxAsync(cancellationToken) ?? 0;
-
-        var submission = new Submission
-        {
-            Id = Guid.NewGuid(),
-            ProjectId = projectId,
-            MilestoneId = milestoneId,
-            SubmittedByUserId = userId.Value,
-            Type = normalizedType,
-            Version = latestVersion + 1,
-            StorageKey = storageKey,
-            FileName = safeFileName,
-            ContentType = contentType,
-            FileSizeBytes = file.Length,
-            Status = "Submitted",
-            SubmittedAt = now
-        };
-
-        _dbContext.Submissions.Add(submission);
-        _dbContext.AuditLogs.Add(new AuditLog
-        {
-            Id = Guid.NewGuid(),
-            ActorUserId = userId.Value,
-            Action = "Submitted deliverable",
-            EntityType = "Submission",
-            EntityId = submission.Id,
-            Details = $"Uploaded {normalizedType} v{submission.Version} ({safeFileName}).",
-            CreatedAt = now
-        });
-
-        var advisorUserId = await _dbContext.AdvisorAssignments.AsNoTracking()
-            .Where(a => a.GroupId == project.GroupId && a.EndedAt == null)
-            .Select(a => (Guid?)a.Advisor.UserId)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (advisorUserId.HasValue)
-        {
-            await _notifications.EnqueueUniqueAsync(
-                [advisorUserId.Value],
-                "New submission to review",
-                $"Project “{project.Title}” uploaded {normalizedType} v{submission.Version} ({safeFileName}).",
-                "info",
-                cancellationToken);
-        }
+        string? storageKey = null;
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
 
         try
         {
+            var savedStorageKey = await _fileStorage.SaveAsync(projectId, file!, extension, cancellationToken);
+            storageKey = savedStorageKey;
+            var safeFileName = Path.GetFileName(file!.FileName);
+            if (safeFileName.Length > 100) safeFileName = safeFileName[..100];
+
+            var now = DateTimeOffset.UtcNow;
+            var latestVersion = await _dbContext.Submissions
+                .Where(s => s.ProjectId == projectId && s.Type.ToLower() == normalizedType.ToLower())
+                .Select(s => (int?)s.Version)
+                .MaxAsync(cancellationToken) ?? 0;
+
+            var submission = new Submission
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = projectId,
+                MilestoneId = milestoneId,
+                SubmittedByUserId = userId.Value,
+                Type = normalizedType,
+                Version = latestVersion + 1,
+                StorageKey = savedStorageKey,
+                FileName = safeFileName,
+                ContentType = contentType,
+                FileSizeBytes = file.Length,
+                Status = "Submitted",
+                SubmittedAt = now
+            };
+
+            _dbContext.Submissions.Add(submission);
+            _dbContext.AuditLogs.Add(new AuditLog
+            {
+                Id = Guid.NewGuid(),
+                ActorUserId = userId.Value,
+                Action = "Submitted deliverable",
+                EntityType = "Submission",
+                EntityId = submission.Id,
+                Details = $"Uploaded {normalizedType} version {submission.Version} ({safeFileName}).",
+                CreatedAt = now
+            });
+
+            var advisorUserId = await _dbContext.AdvisorAssignments.AsNoTracking()
+                .Where(a => a.GroupId == project.GroupId && a.EndedAt == null)
+                .Select(a => (Guid?)a.Advisor.UserId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (advisorUserId.HasValue)
+            {
+                await _notifications.EnqueueUniqueAsync(
+                    [advisorUserId.Value],
+                    "New submission to review",
+                    $"Project “{project.Title}” uploaded {normalizedType} v{submission.Version} ({safeFileName}).",
+                    "info",
+                    cancellationToken);
+            }
+
             await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+
+            return StatusCode(
+                StatusCodes.Status201Created,
+                new SubmissionDto(
+                    submission.Id,
+                    submission.ProjectId,
+                    submission.MilestoneId,
+                    submission.SubmittedByUserId,
+                    submission.Type,
+                    submission.Version,
+                    submission.FileName,
+                    submission.ContentType,
+                    submission.FileSizeBytes,
+                    submission.Status,
+                    submission.SubmittedAt,
+                    []));
         }
         catch (DbUpdateException)
         {
-            await _fileStorage.DeleteIfExistsAsync(storageKey);
+            if (storageKey is not null) await _fileStorage.DeleteIfExistsAsync(storageKey);
             return Conflict(new ProblemDetails { Title = "Submission version conflict", Detail = "Please retry your upload.", Status = StatusCodes.Status409Conflict });
         }
         catch
         {
-            await _fileStorage.DeleteIfExistsAsync(storageKey);
+            if (storageKey is not null) await _fileStorage.DeleteIfExistsAsync(storageKey);
             throw;
         }
-
-        return StatusCode(
-            StatusCodes.Status201Created,
-            new SubmissionDto(
-                submission.Id,
-                submission.ProjectId,
-                submission.MilestoneId,
-                submission.SubmittedByUserId,
-                submission.Type,
-                submission.Version,
-                submission.FileName,
-                submission.ContentType,
-                submission.FileSizeBytes,
-                submission.Status,
-                submission.SubmittedAt,
-                []));
     }
 
     [HttpGet("/api/student/submissions/{submissionId:guid}/download")]
@@ -416,7 +426,7 @@ public sealed class StudentProjectsController : ControllerBase
         var opened = await _fileStorage.OpenReadAsync(submission.StorageKey, cancellationToken);
         if (opened is null)
         {
-            return NotFound(new ProblemDetails { Title = "Submission file not stored on server", Status = StatusCodes.Status404NotFound });
+            return NotFound(new ProblemDetails { Title = "The submission file could not be found", Status = StatusCodes.Status404NotFound });
         }
 
         var contentType = submission.ContentType ?? "application/octet-stream";

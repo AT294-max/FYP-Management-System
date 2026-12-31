@@ -68,6 +68,13 @@ export function avatarTone(name: string): string {
   return AVATAR_TONES[hash % AVATAR_TONES.length];
 }
 
+export {
+  formatEntityType,
+  formatFormationMethod,
+  formatRole,
+  formatStatusLabel,
+} from "./workflow-labels";
+
 export function uid(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-4)}`;
 }

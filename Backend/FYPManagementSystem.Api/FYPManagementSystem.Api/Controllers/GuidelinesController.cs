@@ -62,15 +62,15 @@ public sealed class GuidelinesController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(title) || title.Length > 200)
         {
-            return BadRequest(new ProblemDetails { Title = "Invalid title", Detail = "Title is required (max 200 chars).", Status = StatusCodes.Status400BadRequest });
+            return BadRequest(new ProblemDetails { Title = "Invalid title", Detail = "Enter a title of 200 characters or fewer.", Status = StatusCodes.Status400BadRequest });
         }
         if (category.Length > 100)
         {
-            return BadRequest(new ProblemDetails { Title = "Invalid category", Detail = "Category must not exceed 100 chars.", Status = StatusCodes.Status400BadRequest });
+            return BadRequest(new ProblemDetails { Title = "Invalid category", Detail = "Category must be 100 characters or fewer.", Status = StatusCodes.Status400BadRequest });
         }
         if (string.IsNullOrWhiteSpace(content) || content.Length > 50000)
         {
-            return BadRequest(new ProblemDetails { Title = "Invalid content", Detail = "Guideline content is required (max 50,000 chars).", Status = StatusCodes.Status400BadRequest });
+            return BadRequest(new ProblemDetails { Title = "Invalid content", Detail = "Enter guideline content of 50,000 characters or fewer.", Status = StatusCodes.Status400BadRequest });
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -144,7 +144,7 @@ public sealed class GuidelinesController : ControllerBase
             Action = "Updated guideline",
             EntityType = "GuidelineDocument",
             EntityId = doc.Id,
-            Details = $"Updated guideline \"{doc.Title}\" to v{doc.Version} (active={doc.IsActive}).",
+            Details = $"Updated guideline {doc.Title} to version {doc.Version} ({(doc.IsActive ? "active" : "inactive")}).",
             CreatedAt = now
         });
 

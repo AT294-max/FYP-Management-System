@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { Download, FileText, Inbox } from "lucide-react";
 import { Button, Card, EmptyState, Field, Modal, Select, StatusBadge, Textarea, tdClass, thClass } from "@/components/ui";
 import { useToast } from "@/hooks/use-toast";
 import { LinkedQueue } from "@/lib/linked-queue";
 import { downloadAdvisorSubmission, getAdvisorGroups, getAdvisorGroupSubmissions, reviewSubmission, type AdvisorGroup, type SubmissionRecord } from "@/services/lifecycle-api";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, formatStatusLabel } from "@/lib/utils";
 
 export default function AdvisorSubmissionsPage() {
   const { toast } = useToast();
@@ -16,29 +17,28 @@ export default function AdvisorSubmissionsPage() {
   const [decision, setDecision] = useState("approved");
   const [comments, setComments] = useState("");
   const [reviewing, setReviewing] = useState<SubmissionRecord | null>(null);
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true); setError(null);
-    void getAdvisorGroups().then(async rows => {
+  const { loading, error } = useRemoteRequest(
+    async isActive => {
+      const rows = await getAdvisorGroups();
       const histories = await Promise.all(rows.map(group => getAdvisorGroupSubmissions(group.groupId)));
-      if (active) { setGroups(rows); setSubmissions(histories.flat().sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))); }
-    }).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "Could not load assigned submissions."); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [reloadKey]);
+      if (isActive()) {
+        setGroups(rows);
+        setSubmissions(histories.flat().sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)));
+      }
+    },
+    [reloadKey],
+  );
 
   const visible = useMemo(() => {
     const base = groupId === "all"
       ? submissions
       : submissions.filter(submission => groups.find(group => group.groupId === groupId)?.projectId === submission.projectId);
 
-    // DSA: LinkedQueue orders awaiting-review items FIFO (earliest submitted first) before already-reviewed history.
+    // Show the earliest deliverables awaiting review first.
     const pendingQueue = new LinkedQueue<SubmissionRecord>();
     const reviewed: SubmissionRecord[] = [];
     for (const s of [...base].sort((a, b) => a.submittedAt.localeCompare(b.submittedAt))) {
@@ -56,7 +56,7 @@ export default function AdvisorSubmissionsPage() {
     setBusy(true); setReviewError(null);
     try {
       await reviewSubmission(reviewing.id, decision, comments);
-      toast("success", "Review saved", `Submission marked ${decision}.`);
+      toast("success", "Review saved", `Submission marked ${formatStatusLabel(decision)}.`);
       setReviewing(null); setComments(""); setReloadKey(key => key + 1);
     } catch (reason) { setReviewError(reason instanceof Error ? reason.message : "Could not save review."); }
     finally { setBusy(false); }
@@ -72,7 +72,7 @@ export default function AdvisorSubmissionsPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      <div><h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Submission reviews</h2><p className="mt-1 text-sm text-ink-soft">Awaiting-review deliverables are queued FIFO ahead of reviewed history.</p></div>
+      <div><h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Submission reviews</h2><p className="mt-1 text-sm text-ink-soft">Deliverables awaiting review appear first, followed by reviewed history.</p></div>
       <div className="flex flex-wrap items-center gap-3">
         <Select value={groupId} onChange={event => setGroupId(event.target.value)} className="w-64">
           <option value="all">All assigned groups</option>
@@ -115,7 +115,7 @@ export default function AdvisorSubmissionsPage() {
               </tbody>
             ) : null}
           </table>
-          {!loading && !error && visible.length === 0 ? <div className="p-6"><EmptyState icon={<Inbox className="h-5 w-5" />} title="No submissions" body="There are no submission records for your assigned groups." /></div> : null}
+          {!loading && !error && visible.length === 0 ? <div className="p-6"><EmptyState icon={<Inbox className="h-5 w-5" />} title="No submissions" body="No deliverables have been submitted for your assigned groups yet." /></div> : null}
         </div>
       </Card>
       <Modal open={reviewing !== null} onClose={() => setReviewing(null)} title="Review submission">

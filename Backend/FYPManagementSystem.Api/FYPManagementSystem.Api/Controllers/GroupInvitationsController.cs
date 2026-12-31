@@ -95,16 +95,20 @@ public sealed class GroupInvitationsController : ControllerBase
             return BadRequest(new ProblemDetails { Title = "Invalid registration number", Status = StatusCodes.Status400BadRequest });
         }
 
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
+
         var group = await _dbContext.FypGroups.AsNoTracking().FirstOrDefaultAsync(g => g.Id == groupId, cancellationToken);
         if (group is null) return NotFound();
-        if (group.Status is not ("Active" or "Pending"))
-        {
-            return Conflict(new ProblemDetails { Title = "Group cannot accept invitations in its current status", Status = StatusCodes.Status409Conflict });
-        }
 
         var isMember = await _dbContext.GroupMembers.AsNoTracking()
             .AnyAsync(m => m.GroupId == groupId && m.StudentId == sender.Id && m.Status != "Removed", cancellationToken);
         if (!isMember) return Forbid();
+        if (group.Status is not ("Active" or "Pending"))
+        {
+            return Conflict(new ProblemDetails { Title = "This group is not accepting invitations right now", Status = StatusCodes.Status409Conflict });
+        }
 
         var session = await _dbContext.AcademicSessions.AsNoTracking()
             .FirstOrDefaultAsync(s => s.Id == group.AcademicSessionId, cancellationToken);
@@ -143,11 +147,12 @@ public sealed class GroupInvitationsController : ControllerBase
             return Conflict(new ProblemDetails { Title = "Student is already a member of this group", Status = StatusCodes.Status409Conflict });
         }
 
-        var hasActiveGroup = await _dbContext.GroupMembers.AsNoTracking()
-            .AnyAsync(m => m.StudentId == target.Id && m.AcademicSessionId == group.AcademicSessionId && m.Status == "Active", cancellationToken);
-        if (hasActiveGroup)
+        var hasGroupMembership = await _dbContext.GroupMembers.AsNoTracking()
+            .AnyAsync(m => m.StudentId == target.Id && m.AcademicSessionId == group.AcademicSessionId &&
+                (m.Status == "Active" || m.Status == "Pending"), cancellationToken);
+        if (hasGroupMembership)
         {
-            return Conflict(new ProblemDetails { Title = "Student already belongs to an active group in this session", Status = StatusCodes.Status409Conflict });
+            return Conflict(new ProblemDetails { Title = "Student already belongs to a group in this session", Status = StatusCodes.Status409Conflict });
         }
 
         var duplicateInvite = await _dbContext.GroupInvitations.AsNoTracking()
@@ -182,7 +187,9 @@ public sealed class GroupInvitationsController : ControllerBase
             Action = "Sent group invitation",
             EntityType = "GroupInvitation",
             EntityId = invitation.Id,
-            Details = $"Invited {target.FullName} ({target.RegistrationNumber}) to group {groupId}.",
+            Details = projectTitle is null
+                ? $"Invited {target.FullName} ({target.RegistrationNumber}) to an FYP group in {session.Name}."
+                : $"Invited {target.FullName} ({target.RegistrationNumber}) to {projectTitle} ({session.Name}).",
             CreatedAt = now
         });
 
@@ -196,6 +203,7 @@ public sealed class GroupInvitationsController : ControllerBase
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
@@ -223,7 +231,9 @@ public sealed class GroupInvitationsController : ControllerBase
         var student = await ResolveCurrentStudent(cancellationToken);
         if (student is null) return Forbid();
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
 
         var invitation = await _dbContext.GroupInvitations
             .FirstOrDefaultAsync(i => i.Id == invitationId, cancellationToken);
@@ -256,11 +266,17 @@ public sealed class GroupInvitationsController : ControllerBase
             });
         }
 
-        var alreadyActiveInSession = await _dbContext.GroupMembers.AsNoTracking()
-            .AnyAsync(m => m.StudentId == student.Id && m.AcademicSessionId == session.Id && m.Status == "Active", cancellationToken);
-        if (alreadyActiveInSession)
+        var existingMemberships = await _dbContext.GroupMembers.AsNoTracking()
+            .Where(m => m.StudentId == student.Id && m.AcademicSessionId == session.Id && m.Status != "Removed")
+            .Select(m => new { m.GroupId, m.Status })
+            .ToListAsync(cancellationToken);
+        if (existingMemberships.Any(m => m.GroupId == group.Id))
         {
-            return Conflict(new ProblemDetails { Title = "You already belong to an active group in this session", Status = StatusCodes.Status409Conflict });
+            return Conflict(new ProblemDetails { Title = "You are already a member of this group", Status = StatusCodes.Status409Conflict });
+        }
+        if (existingMemberships.Any(m => m.Status == "Active" || m.Status == "Pending"))
+        {
+            return Conflict(new ProblemDetails { Title = "You already belong to a group in this session", Status = StatusCodes.Status409Conflict });
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -278,16 +294,13 @@ public sealed class GroupInvitationsController : ControllerBase
             JoinedAt = now
         });
 
-        if (membershipStatus == "Active")
+        var otherPending = await _dbContext.GroupInvitations
+            .Where(i => i.Id != invitation.Id && i.InvitedStudentId == student.Id && i.AcademicSessionId == session.Id && i.Status == "Pending")
+            .ToListAsync(cancellationToken);
+        foreach (var other in otherPending)
         {
-            var otherPending = await _dbContext.GroupInvitations
-                .Where(i => i.Id != invitation.Id && i.InvitedStudentId == student.Id && i.AcademicSessionId == session.Id && i.Status == "Pending")
-                .ToListAsync(cancellationToken);
-            foreach (var other in otherPending)
-            {
-                other.Status = "Cancelled";
-                other.RespondedAt = now;
-            }
+            other.Status = "Cancelled";
+            other.RespondedAt = now;
         }
 
         _dbContext.AuditLogs.Add(new AuditLog
@@ -297,7 +310,7 @@ public sealed class GroupInvitationsController : ControllerBase
             Action = "Accepted group invitation",
             EntityType = "GroupInvitation",
             EntityId = invitation.Id,
-            Details = $"{student.FullName} ({student.RegistrationNumber}) joined group {group.Id} ({membershipStatus}).",
+            Details = $"{student.FullName} ({student.RegistrationNumber}) joined the {session.Name} group ({membershipStatus}).",
             CreatedAt = now
         });
 
@@ -311,7 +324,7 @@ public sealed class GroupInvitationsController : ControllerBase
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
@@ -347,7 +360,7 @@ public sealed class GroupInvitationsController : ControllerBase
             Action = "Declined group invitation",
             EntityType = "GroupInvitation",
             EntityId = invitation.Id,
-            Details = $"{student.FullName} ({student.RegistrationNumber}) declined invitation to group {invitation.GroupId}.",
+            Details = $"{student.FullName} ({student.RegistrationNumber}) declined the group invitation.",
             CreatedAt = now
         });
 

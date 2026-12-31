@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { Download, FileText, FileUp, Inbox } from "lucide-react";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Modal, Select, StatusBadge, tdClass, thClass } from "@/components/ui";
 import { useToast } from "@/hooks/use-toast";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, formatStatusLabel } from "@/lib/utils";
 import {
   downloadStudentSubmission,
   getMyProjects,
@@ -21,8 +22,6 @@ export default function SubmissionsPage() {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [milestonesByProject, setMilestonesByProject] = useState<Record<string, MilestoneRecord[]>>({});
   const [submissions, setSubmissions] = useState<SubmissionRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -33,24 +32,22 @@ export default function SubmissionsPage() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true); setError(null);
-    void getMyProjects().then(async rows => {
+  const { loading, error } = useRemoteRequest(
+    async isActive => {
+      const rows = await getMyProjects();
       const [histories, milestoneLists] = await Promise.all([
-        Promise.all(rows.map(project => getProjectSubmissionHistory(project.id).catch(() => [] as SubmissionRecord[]))),
-        Promise.all(rows.map(async project => [project.id, await getProjectMilestones(project.id).catch(() => [] as MilestoneRecord[])] as const)),
+        Promise.all(rows.map(project => getProjectSubmissionHistory(project.id))),
+        Promise.all(rows.map(async project => [project.id, await getProjectMilestones(project.id)] as const)),
       ]);
-      if (active) {
+      if (isActive()) {
         setProjects(rows);
         setMilestonesByProject(Object.fromEntries(milestoneLists));
         setSubmissions(histories.flat().sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)));
         setProjectId(current => (current && rows.some(p => p.id === current) ? current : rows[0]?.id ?? ""));
       }
-    }).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "Could not load submission history."); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [reloadKey]);
+    },
+    [reloadKey],
+  );
 
   const openUploadModal = () => {
     setUploadError(null);
@@ -106,9 +103,9 @@ export default function SubmissionsPage() {
 
       {loading ? <p role="status" className="text-sm text-ink-soft">Loading submission history…</p> : null}
       {error ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}<button type="button" className="ml-3 font-semibold underline" onClick={() => setReloadKey(key => key + 1)}>Retry</button></div> : null}
-      {!loading && !error && projects.length === 0 ? <Card className="p-6"><EmptyState icon={<FileUp className="h-5 w-5" />} title="No project yet" body="Submission history appears when your group has an active project." /></Card> : null}
+      {!loading && !error && projects.length === 0 ? <Card className="p-6"><EmptyState icon={<FileUp className="h-5 w-5" />} title="No project assigned" body="Submission history appears when your group has an active project." /></Card> : null}
       {!loading && !error && projects.length > 0 && submissions.length === 0 ? <Card className="p-6"><EmptyState icon={<Inbox className="h-5 w-5" />} title="No submissions yet" body="Upload your first PDF or DOCX deliverable using the Upload button." /></Card> : null}
-      {projects.map(project => {
+      {!error && projects.map(project => {
         const rows = submissions.filter(submission => submission.projectId === project.id);
         if (!rows.length) return null;
         return (
@@ -131,7 +128,7 @@ export default function SubmissionsPage() {
                   {rows.map(submission => (
                     <tr key={submission.id}>
                       <td className={tdClass}>
-                        <span className="flex items-center gap-2"><FileText className="h-4 w-4 text-brand-700" />{submission.fileName ?? "File metadata"}</span>
+                        <span className="flex items-center gap-2"><FileText className="h-4 w-4 text-brand-700" />{submission.fileName ?? "Uploaded file"}</span>
                       </td>
                       <td className={tdClass}>{submission.type}</td>
                       <td className={tdClass}><Badge tone="stone">v{submission.version}</Badge></td>
@@ -139,7 +136,7 @@ export default function SubmissionsPage() {
                       <td className={tdClass}><StatusBadge status={submission.status} /></td>
                       <td className={tdClass}>
                         {submission.reviews.length ? submission.reviews.map(review => (
-                          <p key={review.id} className="mb-1 text-xs">{review.decision}{review.comments ? ` · ${review.comments}` : ""}</p>
+                          <p key={review.id} className="mb-1 text-xs">{formatStatusLabel(review.decision)}{review.comments ? ` · ${review.comments}` : ""}</p>
                         )) : <span className="text-xs text-stone-400">No review</span>}
                       </td>
                       <td className={`${tdClass} text-right`}>

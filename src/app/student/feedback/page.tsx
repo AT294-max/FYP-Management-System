@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { FileText, MessageSquareText } from "lucide-react";
 import { formatDateTime } from "@/lib/utils";
 import { getMyProjects, getProjectSubmissionHistory, type SubmissionRecord } from "@/services/lifecycle-api";
@@ -9,29 +10,18 @@ import { Avatar, Badge, Button, Card, EmptyState, StatusBadge, Tabs } from "@/co
 export default function FeedbackPage() {
   const [tab, setTab] = useState("all");
   const [submissions, setSubmissions] = useState<SubmissionRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void getMyProjects()
-      .then(async projects => {
-        const histories = await Promise.all(projects.map(p => getProjectSubmissionHistory(p.id)));
-        if (active) {
-          setSubmissions(histories.flat().sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)));
-        }
-      })
-      .catch(reason => {
-        if (active) setError(reason instanceof Error ? reason.message : "Could not load advisor feedback.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, [reloadKey]);
+  const { loading, error } = useRemoteRequest(
+    async isActive => {
+      const projects = await getMyProjects();
+      const histories = await Promise.all(projects.map(p => getProjectSubmissionHistory(p.id)));
+      if (isActive()) {
+        setSubmissions(histories.flat().sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)));
+      }
+    },
+    [reloadKey],
+  );
 
   const threads = submissions.filter(s => s.reviews.length > 0);
   const needsAction = threads.filter(s => s.status.toLowerCase() === "revision-requested");

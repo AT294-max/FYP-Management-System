@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { Award, EyeOff, FileEdit, Lock, Save, Send } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { cn, formatDateTime } from "@/lib/utils";
+import { cn, formatDateTime, formatStatusLabel } from "@/lib/utils";
 import {
   getAdvisorCorrectionRequests,
   getAdvisorEvaluations,
@@ -20,6 +21,15 @@ import {
 } from "@/services/lifecycle-api";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, ProgressBar, Select, StatusBadge, Textarea } from "@/components/ui";
 
+type FormScores = Record<string, number | undefined>;
+interface EvaluationFormState {
+  key: string;
+  scores: FormScores;
+  feedback: string;
+  submissionId: string;
+  error: string | null;
+}
+
 export default function AdvisorEvaluationsPage() {
   const { toast } = useToast();
   const [groups, setGroups] = useState<AdvisorGroup[]>([]);
@@ -28,12 +38,8 @@ export default function AdvisorEvaluationsPage() {
   const [corrections, setCorrections] = useState<EvaluationCorrectionRecord[]>([]);
   const [submissionsByGroup, setSubmissionsByGroup] = useState<Record<string, SubmissionRecord[]>>({});
   const [groupId, setGroupId] = useState("");
-  const [submissionId, setSubmissionId] = useState("");
-  const [scores, setScores] = useState<Record<string, number | undefined>>({});
-  const [feedback, setFeedback] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formSelection, setFormSelection] = useState(0);
+  const [evaluationFormState, setEvaluationFormState] = useState<EvaluationFormState | null>(null);
   const [busy, setBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -43,64 +49,72 @@ export default function AdvisorEvaluationsPage() {
   const [corrBusy, setCorrBusy] = useState(false);
   const [corrError, setCorrError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setLoadError(null);
-    void Promise.all([
-      getAdvisorGroups(),
-      getAdvisorRubric(),
-      getAdvisorEvaluations(),
-      getAdvisorCorrectionRequests().catch(() => [] as EvaluationCorrectionRecord[]),
-    ])
-      .then(async ([groupRows, rubricRows, evalRows, corrRows]) => {
-        const subEntries = await Promise.all(
-          groupRows.map(async g => [g.groupId, await getAdvisorGroupSubmissions(g.groupId).catch(() => [] as SubmissionRecord[])] as const),
-        );
-        if (!active) return;
-        setGroups(groupRows);
-        setRubric(rubricRows);
-        setEvaluations(evalRows);
-        setCorrections(corrRows);
-        setSubmissionsByGroup(Object.fromEntries(subEntries));
-        setGroupId(current => (current && groupRows.some(g => g.groupId === current) ? current : groupRows[0]?.groupId ?? ""));
-      })
-      .catch(reason => {
-        if (active) setLoadError(reason instanceof Error ? reason.message : "Could not load evaluations.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, [reloadKey]);
+  const { loading, error: loadError } = useRemoteRequest(
+    async isActive => {
+      const [groupRows, rubricRows, evalRows, corrRows] = await Promise.all([
+        getAdvisorGroups(),
+        getAdvisorRubric(),
+        getAdvisorEvaluations(),
+        getAdvisorCorrectionRequests(),
+      ]);
+      const subEntries = await Promise.all(
+        groupRows.map(async g => [g.groupId, await getAdvisorGroupSubmissions(g.groupId)] as const),
+      );
+      if (!isActive()) return;
+      setGroups(groupRows);
+      setRubric(rubricRows);
+      setEvaluations(evalRows);
+      setCorrections(corrRows);
+      setSubmissionsByGroup(Object.fromEntries(subEntries));
+      setGroupId(current => (current && groupRows.some(g => g.groupId === current) ? current : groupRows[0]?.groupId ?? ""));
+    },
+    [reloadKey],
+  );
 
   const selectedGroup = groups.find(g => g.groupId === groupId);
+  const rubricForGroup = useMemo(
+    () => rubric.filter(criterion => criterion.academicSessionId === null || criterion.academicSessionId === selectedGroup?.academicSessionId),
+    [rubric, selectedGroup?.academicSessionId],
+  );
   const groupSubmissions = selectedGroup ? (submissionsByGroup[selectedGroup.groupId] ?? []) : [];
   const existing = selectedGroup?.projectId ? evaluations.find(e => e.projectId === selectedGroup.projectId) : undefined;
   const locked = existing?.status.toLowerCase() === "published";
 
-  useEffect(() => {
-    if (existing) {
-      const nextScores: Record<string, number> = {};
-      for (const s of existing.scores) nextScores[s.rubricCriterionId] = s.awardedMarks;
-      setScores(nextScores);
-      setFeedback(existing.feedback ?? "");
-      setSubmissionId(existing.submissionId);
-    } else {
-      setScores({});
-      setFeedback("");
-      setSubmissionId(groupSubmissions[0]?.id ?? "");
-    }
-    setFormError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupId, existing?.id, existing?.status, groupSubmissions.length]);
+  const selectGroup = (value: string) => {
+    setGroupId(value);
+    setFormSelection(version => version + 1);
+  };
+  const formKey = `${reloadKey}:${formSelection}:${groupId}:${existing?.id ?? "new"}:${existing?.status ?? ""}:${groupSubmissions[0]?.id ?? ""}`;
+  const initialForm: EvaluationFormState = {
+    key: formKey,
+    scores: existing
+      ? Object.fromEntries(existing.scores.map(score => [score.rubricCriterionId, score.awardedMarks]))
+      : {},
+    feedback: existing?.feedback ?? "",
+    submissionId: existing?.submissionId ?? groupSubmissions[0]?.id ?? "",
+    error: null,
+  };
+  const form = evaluationFormState?.key === formKey ? evaluationFormState : initialForm;
+  const updateForm = (update: (current: EvaluationFormState) => EvaluationFormState) => {
+    setEvaluationFormState(current => update(current?.key === formKey ? current : initialForm));
+  };
+  const scores = form.scores;
+  const feedback = form.feedback;
+  const submissionId = form.submissionId;
+  const formError = form.error;
+  const setScores = (update: (current: FormScores) => FormScores) => {
+    updateForm(current => ({ ...current, scores: update(current.scores) }));
+  };
+  const setFeedback = (value: string) => updateForm(current => ({ ...current, feedback: value }));
+  const setSubmissionId = (value: string) => updateForm(current => ({ ...current, submissionId: value }));
+  const setFormError = (value: string | null) => updateForm(current => ({ ...current, error: value }));
 
   const computedTotal = useMemo(
-    () => rubric.reduce((sum, criterion) => sum + (scores[criterion.id] ?? 0), 0),
-    [rubric, scores],
+    () => rubricForGroup.reduce((sum, criterion) => sum + (scores[criterion.id] ?? 0), 0),
+    [rubricForGroup, scores],
   );
-  const maxTotal = useMemo(() => rubric.reduce((sum, c) => sum + c.maximumMarks, 0), [rubric]);
-  const allFilled = rubric.length > 0 && rubric.every(c => scores[c.id] !== undefined);
+  const maxTotal = useMemo(() => rubricForGroup.reduce((sum, c) => sum + c.maximumMarks, 0), [rubricForGroup]);
+  const allFilled = rubricForGroup.length > 0 && rubricForGroup.every(c => scores[c.id] !== undefined);
 
   const submit = async (isDraft = false) => {
     if (!selectedGroup?.projectId || !submissionId) return;
@@ -111,12 +125,15 @@ export default function AdvisorEvaluationsPage() {
         submissionId,
         feedback: feedback.trim() || undefined,
         isDraft,
-        scores: rubric.map(c => ({
+        scores: rubricForGroup.map(c => ({
           rubricCriterionId: c.id,
           awardedMarks: scores[c.id] ?? 0,
         })),
       });
-      const totalSaved = saved.scores.reduce((s, x) => s + x.awardedMarks, 0);
+      const currentCriterionIds = new Set(rubricForGroup.map(criterion => criterion.id));
+      const totalSaved = saved.scores
+        .filter(score => currentCriterionIds.has(score.rubricCriterionId))
+        .reduce((sum, score) => sum + score.awardedMarks, 0);
       toast(
         isDraft ? "info" : "success",
         isDraft ? "Draft saved" : existing ? "Evaluation updated" : "Evaluation submitted",
@@ -189,9 +206,9 @@ export default function AdvisorEvaluationsPage() {
           <Card className="lg:col-span-3">
             <CardHeader
               title="Marking rubric"
-              subtitle={`${rubric.length} active criteria · ${maxTotal} marks total`}
+              subtitle={`${rubricForGroup.length} active criteria · ${maxTotal} marks total`}
               action={
-                <Select value={groupId} onChange={e => setGroupId(e.target.value)} className="w-56">
+                <Select value={groupId} onChange={e => selectGroup(e.target.value)} className="w-56">
                   {groups.map(group => (
                     <option key={group.groupId} value={group.groupId}>{group.projectTitle ?? "Assigned project"}</option>
                   ))}
@@ -200,7 +217,7 @@ export default function AdvisorEvaluationsPage() {
             />
             {groups.length === 0 ? (
               <div className="p-6"><EmptyState icon={<Award className="h-5 w-5" />} title="No groups assigned" body="You can only evaluate groups assigned to you." /></div>
-            ) : rubric.length === 0 ? (
+            ) : rubricForGroup.length === 0 ? (
               <div className="p-6"><EmptyState icon={<Award className="h-5 w-5" />} title="No rubric criteria configured" body="Contact an administrator to configure active rubric criteria." /></div>
             ) : !selectedGroup?.projectId || groupSubmissions.length === 0 ? (
               <div className="p-6"><EmptyState icon={<Award className="h-5 w-5" />} title="No submissions to evaluate" body="This group needs a project and at least one submission before an evaluation can be recorded." /></div>
@@ -215,12 +232,12 @@ export default function AdvisorEvaluationsPage() {
                 <Field label="Evaluated submission" required>
                   <Select value={submissionId} onChange={e => setSubmissionId(e.target.value)} disabled={locked} className="mb-4">
                     {groupSubmissions.map(sub => (
-                      <option key={sub.id} value={sub.id}>{sub.fileName ?? sub.type} · v{sub.version} ({sub.status})</option>
+                      <option key={sub.id} value={sub.id}>{sub.fileName ?? sub.type} · v{sub.version} ({formatStatusLabel(sub.status)})</option>
                     ))}
                   </Select>
                 </Field>
                 <div className="space-y-3.5">
-                  {rubric.map(criterion => {
+                  {rubricForGroup.map(criterion => {
                     const value = scores[criterion.id];
                     const invalid = value !== undefined && (value < 0 || value > criterion.maximumMarks);
                     return (

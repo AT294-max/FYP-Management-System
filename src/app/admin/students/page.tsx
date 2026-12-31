@@ -5,6 +5,7 @@ import { GraduationCap, Pencil, Plus, Power } from "lucide-react";
 import { Avatar, Button, Card, EmptyState, Field, Input, Modal, SearchInput, Select, SortableTh, StatusBadge, tdClass, thClass } from "@/components/ui";
 import { Pagination } from "@/components/admin/pagination";
 import { useToast } from "@/hooks/use-toast";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { createStudent, getStudents, updateStudent, type PagedResponse, type StudentRecord } from "@/services/admin-api";
 import { binarySearchByKey } from "@/lib/binary-search";
 
@@ -20,8 +21,6 @@ export default function StudentsPage() {
   const [activeFilter, setActiveFilter] = useState("all");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [result, setResult] = useState<PagedResponse<StudentRecord> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [addOpen, setAddOpen] = useState(false);
@@ -50,34 +49,23 @@ export default function StudentsPage() {
     return () => window.clearTimeout(timer);
   }, [search, department]);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-
-    void getStudents({
+  const { loading, error } = useRemoteRequest(
+    isActive => getStudents({
       page,
       pageSize: PAGE_SIZE,
       search: debouncedSearch || undefined,
       department: debouncedDepartment || undefined,
       isActive: activeFilter === "all" ? undefined : activeFilter === "active",
       sortDir,
-    }).then((response) => {
-      if (active) setResult(response);
-    }).catch((requestError: unknown) => {
-      if (active) setError(requestError instanceof Error ? requestError.message : "Could not load students.");
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
+    }).then(response => {
+      if (isActive()) setResult(response);
+    }),
+    [page, debouncedSearch, debouncedDepartment, activeFilter, sortDir, reloadKey],
+  );
 
-    return () => {
-      active = false;
-    };
-  }, [page, debouncedSearch, debouncedDepartment, activeFilter, sortDir, reloadKey]);
+  const rows = useMemo(() => result?.items ?? [], [result]);
 
-  const rows = result?.items ?? [];
-
-  // DSA: O(log n) binary search for exact registration number match when sorted ascending.
+  // Match an exact registration number efficiently when the list is sorted.
   const exactRegMatch = useMemo(() => {
     if (sortDir !== "asc" || !debouncedSearch) return undefined;
     return binarySearchByKey(rows, debouncedSearch, (s) => s.registrationNumber);

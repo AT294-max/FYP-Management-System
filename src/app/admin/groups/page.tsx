@@ -5,7 +5,9 @@ import { Archive, Plus, Users } from "lucide-react";
 import { Pagination } from "@/components/admin/pagination";
 import { Avatar, Badge, Button, Card, EmptyState, Field, Input, Modal, SearchInput, Select, StatusBadge, Tabs, Textarea, tdClass, thClass } from "@/components/ui";
 import { useToast } from "@/hooks/use-toast";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { PrefixTrie } from "@/lib/prefix-trie";
+import { formatFormationMethod } from "@/lib/utils";
 import { getAdvisors, getAdminSessions, getStudents, type AcademicSessionRecord, type PagedResponse } from "@/services/admin-api";
 import { archiveAdminGroup, assignAdvisor, createAdminGroup, getAdminGroups, getAdminProposals, reviewGroupProposal, type GroupWorkflow } from "@/services/lifecycle-api";
 
@@ -23,8 +25,6 @@ export default function GroupsPage() {
   const [sessions, setSessions] = useState<AcademicSessionRecord[]>([]);
   const [students, setStudents] = useState<PickOption[]>([]);
   const [advisors, setAdvisors] = useState<PickOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -44,22 +44,19 @@ export default function GroupsPage() {
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    const request = tab === "proposals"
-      ? getAdminProposals(page, PAGE_SIZE).then(value => ({ proposals: value }))
-      : getAdminGroups(page, PAGE_SIZE, undefined, undefined, debouncedQuery || undefined).then(value => ({ groups: value }));
-    void request.then(value => {
-      if (!active) return;
-      if ("groups" in value) setGroups(value.groups);
-      if ("proposals" in value) setProposals(value.proposals);
-    }).catch((reason: unknown) => {
-      if (active) setError(reason instanceof Error ? reason.message : "Could not load groups.");
-    }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [tab, page, debouncedQuery, reloadKey]);
+  const { loading, error } = useRemoteRequest(
+    isActive => {
+      const request = tab === "proposals"
+        ? getAdminProposals(page, PAGE_SIZE).then(value => ({ proposals: value }))
+        : getAdminGroups(page, PAGE_SIZE, undefined, undefined, debouncedQuery || undefined).then(value => ({ groups: value }));
+      return request.then(value => {
+        if (!isActive()) return;
+        if ("groups" in value) setGroups(value.groups);
+        if ("proposals" in value) setProposals(value.proposals);
+      });
+    },
+    [tab, page, debouncedQuery, reloadKey],
+  );
 
   useEffect(() => {
     let active = true;
@@ -84,7 +81,10 @@ export default function GroupsPage() {
       })));
       setSessions(sessionList);
       const preferred = sessionList.find(s => s.status.toLowerCase() === "active") ?? sessionList[0];
-      if (preferred) setSessionId(current => current || preferred.id);
+      setSessionId(current => {
+        if (current && sessionList.some(session => session.id === current)) return current;
+        return preferred?.id ?? "";
+      });
       setProposals(current => current ?? proposalBadge);
     }).catch((reason: unknown) => {
       if (active) setActionError(reason instanceof Error ? reason.message : "Could not load directory options.");
@@ -92,7 +92,7 @@ export default function GroupsPage() {
     return () => { active = false; };
   }, [reloadKey]);
 
-  // DSA: Prefix Trie for O(L) prefix autocomplete when picking 2-4 students in Create Group modal.
+  // Match registration-number and name prefixes when selecting students.
   const studentTrie = useMemo(() => {
     const trie = new PrefixTrie<PickOption>();
     for (const s of students) {
@@ -170,6 +170,10 @@ export default function GroupsPage() {
 
   const pageData = tab === "proposals" ? proposals : groups;
   const rows = pageData?.items ?? [];
+  const selectedSession = sessions.find(session => session.id === sessionId);
+  const minGroupSize = selectedSession?.minGroupSize ?? 2;
+  const maxGroupSize = selectedSession?.maxGroupSize ?? 4;
+  const selectedStudentCountIsValid = studentIds.length >= minGroupSize && studentIds.length <= maxGroupSize;
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -187,7 +191,7 @@ export default function GroupsPage() {
       ]} />
 
       <Card>
-        {tab === "groups" ? <div className="border-b border-line p-4 sm:px-5"><SearchInput value={query} onChange={(value) => { setPage(1); setQuery(value); }} placeholder="Search project title, session, or formation method…" className="sm:w-96" /></div> : null}
+        {tab === "groups" ? <div className="border-b border-line p-4 sm:px-5"><SearchInput value={query} onChange={(value) => { setPage(1); setQuery(value); }} placeholder="Search by project, session, or group type…" className="sm:w-96" /></div> : null}
         {actionError ? <p role="alert" className="mx-4 mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 sm:mx-5">{actionError}</p> : null}
         <div className="scroll-slim overflow-x-auto">
           <table className="w-full min-w-[860px]">
@@ -197,7 +201,7 @@ export default function GroupsPage() {
             {!loading && !error ? (
               <tbody className="divide-y divide-line/70">
                 {rows.map(group => <tr key={group.id} className="hover:bg-cream/50">
-                  <td className={tdClass}><span className="block font-medium">{group.projectTitle ?? "Project not specified"}</span><span className="block text-xs text-ink-soft">{group.formationMethod}</span></td>
+                  <td className={tdClass}><span className="block font-medium">{group.projectTitle ?? "Project title not provided"}</span><span className="block text-xs text-ink-soft">{formatFormationMethod(group.formationMethod)}</span></td>
                   <td className={tdClass}>{group.academicSessionName}</td>
                   <td className={tdClass}><div className="flex flex-wrap gap-2">{group.members.map(member => <span key={member.studentId} className="inline-flex items-center gap-1.5 text-xs"><Avatar name={member.fullName} size="xs" />{member.fullName}</span>)}</div></td>
                   <td className={tdClass}><StatusBadge status={group.status} /></td>
@@ -246,10 +250,10 @@ export default function GroupsPage() {
                 ))}
               </Select>
             ) : (
-              <Input value={sessionId} onChange={event => setSessionId(event.target.value)} placeholder="Academic session UUID (create one under Sessions & Deadlines)" />
+              <Input value="" readOnly aria-label="Academic session" placeholder="No academic session available. Create one under Sessions & Deadlines." />
             )}
           </Field>
-          <Field label={`Students (${studentIds.length}/4 selected)`} required hint="Choose 2–4 active student records. Prefix search powered by Trie.">
+          <Field label={`Students (${studentIds.length} selected; ${minGroupSize}–${maxGroupSize} required)`} required hint={`Choose ${minGroupSize}–${maxGroupSize} active students by name or registration number.`}>
             <Input value={studentFilter} onChange={event => setStudentFilter(event.target.value)} placeholder="Filter by name or registration prefix…" className="mb-2" />
             <div className="max-h-44 space-y-2 overflow-y-auto rounded-lg border border-line p-3">
               {filteredStudents.length === 0 ? (
@@ -261,7 +265,7 @@ export default function GroupsPage() {
                     <input
                       type="checkbox"
                       checked={checked}
-                      disabled={!checked && studentIds.length >= 4}
+                      disabled={!checked && studentIds.length >= maxGroupSize}
                       onChange={event => setStudentIds(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))}
                     />
                     {item.label}
@@ -281,7 +285,7 @@ export default function GroupsPage() {
           {modalError ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{modalError}</p> : null}
           <div className="flex justify-end gap-2">
             <Button variant="outline" disabled={creating} onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button loading={creating} disabled={!sessionId.trim() || studentIds.length < 2 || studentIds.length > 4} onClick={() => void createGroup()}>Create</Button>
+            <Button loading={creating} disabled={!selectedSession || !selectedStudentCountIsValid} onClick={() => void createGroup()}>Create</Button>
           </div>
         </div>
       </Modal>

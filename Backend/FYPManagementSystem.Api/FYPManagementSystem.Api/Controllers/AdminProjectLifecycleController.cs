@@ -250,7 +250,7 @@ public sealed class AdminProjectLifecycleController : ControllerBase
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid milestone fields",
-                Detail = "Title and description exceed their allowed lengths, or status is not a supported milestone state (Pending or Completed).",
+                Detail = "Enter a title and description within the allowed lengths, and choose Pending or Completed.",
                 Status = StatusCodes.Status400BadRequest
             });
         }
@@ -259,7 +259,7 @@ public sealed class AdminProjectLifecycleController : ControllerBase
         if (milestone is null) return NotFound();
         if (milestone.Status == "Completed" && request.Status != "Completed")
         {
-            return Conflict(new ProblemDetails { Title = "Completed milestones cannot be reopened through this endpoint", Status = StatusCodes.Status409Conflict });
+            return Conflict(new ProblemDetails { Title = "Completed milestones cannot be reopened", Status = StatusCodes.Status409Conflict });
         }
 
         milestone.Title = request.Title.Trim();
@@ -321,7 +321,7 @@ public sealed class AdminProjectLifecycleController : ControllerBase
             Action = "Published evaluation",
             EntityType = "Evaluation",
             EntityId = evaluation.Id,
-            Details = $"Published evaluation for project {project?.Title ?? evaluation.ProjectId.ToString()}.",
+            Details = project is null ? "Published evaluation." : $"Published evaluation for project {project.Title}.",
             CreatedAt = now
         });
 
@@ -391,7 +391,7 @@ public sealed class AdminProjectLifecycleController : ControllerBase
         }
         if (request.MaximumMarks <= 0 || request.Weight < 0)
         {
-            return BadRequest(new ProblemDetails { Title = "Invalid marks or weight", Detail = "MaximumMarks must be > 0 and Weight >= 0.", Status = StatusCodes.Status400BadRequest });
+            return BadRequest(new ProblemDetails { Title = "Invalid marks or weight", Detail = "Maximum marks must be greater than 0, and weight cannot be negative.", Status = StatusCodes.Status400BadRequest });
         }
 
         var criterion = new RubricCriterion
@@ -432,7 +432,7 @@ public sealed class AdminProjectLifecycleController : ControllerBase
         var opened = await _fileStorage.OpenReadAsync(submission.StorageKey, cancellationToken);
         if (opened is null)
         {
-            return NotFound(new ProblemDetails { Title = "Submission file not stored on server", Status = StatusCodes.Status404NotFound });
+            return NotFound(new ProblemDetails { Title = "The submission file could not be found", Status = StatusCodes.Status404NotFound });
         }
 
         var contentType = submission.ContentType ?? "application/octet-stream";
@@ -459,7 +459,7 @@ public sealed class AdminProjectLifecycleController : ControllerBase
     private static ProblemDetails PagingProblem() => new()
     {
         Title = "Invalid pagination",
-        Detail = $"Page must be at least 1 and pageSize must be between 1 and {MaximumPageSize}.",
+        Detail = $"Page must be at least 1, and page size must be between 1 and {MaximumPageSize}.",
         Status = StatusCodes.Status400BadRequest
     };
 

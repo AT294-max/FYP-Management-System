@@ -13,61 +13,49 @@ export default function LoginPage() {
   const { signIn, signOut, user, status, profileStatus, profileError } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [submissionSuccess, setSubmissionSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const error = profileStatus === "not_found"
+    ? "Your sign-in succeeded, but your application profile and role setup is pending. Contact your administrator for access."
+    : profileError ?? submissionError;
+  const success = status === "unauthenticated" || profileError || profileStatus === "not_found"
+    ? null
+    : status === "authenticated" && profileStatus === "loading"
+      ? "Sign-in succeeded. Loading your application profile..."
+      : submissionSuccess;
+
   useEffect(() => {
-    if (status !== "authenticated") {
-      if (status === "unauthenticated") setSuccess(null);
-      return;
-    }
-
-    if (profileStatus === "ready" && user) {
+    if (status === "authenticated" && profileStatus === "ready" && user) {
       router.replace(portalPathForRole(user.role));
-      return;
     }
-
-    if (profileStatus === "loading") {
-      setSuccess("Sign-in succeeded. Loading your application profile...");
-      return;
-    }
-
-    if (profileStatus === "not_found") {
-      setError("Your sign-in succeeded, but your application profile and role setup is pending. Contact your administrator for access.");
-      setSuccess(null);
-      return;
-    }
-
-    if (profileError) {
-      setError(profileError);
-      setSuccess(null);
-    }
-  }, [profileError, profileStatus, router, status, user]);
+  }, [profileStatus, router, status, user]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    setError(null);
-    setSuccess(null);
+    setSubmissionError(null);
+    setSubmissionSuccess(null);
     setLoading(true);
     try {
       const result = await signIn(email, password);
       if (!result.ok) {
-        setError(result.error);
+        setSubmissionError(result.error);
         return;
       }
-      setSuccess("Sign-in succeeded. Loading your application profile...");
+      setSubmissionSuccess("Sign-in succeeded. Loading your application profile...");
     } catch (signInError) {
-      setError(signInError instanceof Error ? signInError.message : "Sign-in failed. Please try again.");
+      setSubmissionError(signInError instanceof Error ? signInError.message : "Sign-in failed. Please try again.");
     } finally {
       setLoading(false);
     }
   };
 
   const handleSwitchAccount = async () => {
-    setError(null);
-    setSuccess(null);
-    await signOut();
+    setSubmissionError(null);
+    setSubmissionSuccess(null);
+    const result = await signOut();
+    if (!result.ok) setSubmissionError(result.error);
   };
 
   const stuckAuthenticated = status === "authenticated" && profileStatus !== "ready" && profileStatus !== "loading";

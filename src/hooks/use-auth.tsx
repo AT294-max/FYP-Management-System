@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import type { DemoUser } from "@/types";
 import {
@@ -39,41 +39,35 @@ interface AuthContextValue {
   signOut: () => Promise<AuthResult<null>>;
 }
 
+interface ProfileState {
+  key: string | null;
+  user: DemoUser | null;
+  status: ProfileStatus;
+  error: string | null;
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [status, setStatus] = useState<AuthContextValue["status"]>("loading");
-  const [user, setUser] = useState<DemoUser | null>(null);
-  const [profileStatus, setProfileStatus] = useState<ProfileStatus>("idle");
-  const [profileError, setProfileError] = useState<string | null>(null);
-  const loadedUserIdRef = useRef<string | null>(null);
+  const [profileState, setProfileState] = useState<ProfileState>({
+    key: null,
+    user: null,
+    status: "idle",
+    error: null,
+  });
 
   useEffect(() => {
     let active = true;
     let authEventVersion = 0;
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((event, nextSession) => {
-      console.log("[AUTH EVENT]", {
-  event,
-  userId: nextSession?.user?.id ?? null,
-  loadedUserId: loadedUserIdRef.current,
-});
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       authEventVersion += 1;
       if (!active) return;
 
-     const sameLoadedUser =
-  !!nextSession?.user?.id &&
-  loadedUserIdRef.current === nextSession.user.id;
       setSession(nextSession);
       setStatus(nextSession ? "authenticated" : "unauthenticated");
-
-      if (!sameLoadedUser) {
-        loadedUserIdRef.current = null;
-        setUser(null);
-        setProfileStatus(nextSession ? "loading" : "idle");
-        setProfileError(null);
-      }
     });
 
     const restoreSession = async () => {
@@ -84,11 +78,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (result.ok) {
         setSession(result.data.session);
         setStatus(result.data.session ? "authenticated" : "unauthenticated");
-        setProfileStatus(result.data.session ? "loading" : "idle");
       } else {
         setSession(null);
         setStatus("unauthenticated");
-        setProfileStatus("idle");
       }
     };
 
@@ -101,49 +93,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const sessionUserId = session?.user?.id ?? null;
+  // Token rotation creates a new key, preventing an old profile from being reused
+  // after an account change or a fresh authenticated session.
+  const profileKey = session && sessionUserId
+    ? `${sessionUserId}:${session.access_token}`
+    : null;
+  const currentProfile: ProfileState = profileState.key === profileKey
+    ? profileState
+    : {
+        key: profileKey,
+        user: null,
+        status: profileKey ? "loading" : "idle",
+        error: null,
+      };
+  const user = currentProfile.user;
+  const profileStatus = currentProfile.status;
+  const profileError = currentProfile.error;
 
   useEffect(() => {
-    if (!sessionUserId) {
-      loadedUserIdRef.current = null;
-      setUser(null);
-      setProfileStatus("idle");
-      setProfileError(null);
-      return;
-    }
-
-    if (loadedUserIdRef.current === sessionUserId) {
-      return;
-    }
+    if (!profileKey || !sessionUserId) return;
 
     let active = true;
-    setUser(null);
-    setProfileStatus("loading");
-    setProfileError(null);
-
     const loadProfile = async () => {
       try {
         const profile = await getCurrentUserProfile();
         if (!active) return;
-        loadedUserIdRef.current = sessionUserId;
-        setUser(profile);
-        setProfileStatus("ready");
+        setProfileState({ key: profileKey, user: profile, status: "ready", error: null });
       } catch (error) {
         if (!active) return;
-        loadedUserIdRef.current = null;
-        setUser(null);
-        setProfileError(error instanceof Error ? error.message : "Unable to load the application profile.");
-        if (error instanceof ApiError) {
-          const statusByKind: Partial<Record<ApiError["kind"], ProfileStatus>> = {
-            unauthorized: "unauthorized",
-            forbidden: "forbidden",
-            not_found: "not_found",
-            network: "network_error",
-            configuration: "configuration_error",
-          };
-          setProfileStatus(statusByKind[error.kind] ?? "error");
-        } else {
-          setProfileStatus("error");
-        }
+        const statusByKind: Partial<Record<ApiError["kind"], ProfileStatus>> = {
+          unauthorized: "unauthorized",
+          forbidden: "forbidden",
+          not_found: "not_found",
+          network: "network_error",
+          configuration: "configuration_error",
+        };
+        setProfileState({
+          key: profileKey,
+          user: null,
+          status: error instanceof ApiError ? statusByKind[error.kind] ?? "error" : "error",
+          error: error instanceof Error ? error.message : "Unable to load the application profile.",
+        });
       }
     };
 
@@ -151,7 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [sessionUserId]);
+  }, [profileKey, sessionUserId]);
 
   const signIn = useCallback((email: string, password: string) => {
     return loginWithEmail(email, password);
@@ -162,28 +152,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    loadedUserIdRef.current = null;
     const result = await serviceLogout();
     if (result.ok) {
       setSession(null);
       setStatus("unauthenticated");
-      setUser(null);
-      setProfileStatus("idle");
-      setProfileError(null);
     }
     return result;
   }, []);
 
   const ready = status !== "loading" && profileStatus !== "loading";
-  useEffect(() => {
-  console.log("[AUTH DEBUG]", {
-    status,
-    profileStatus,
-    profileError,
-    user,
-    ready,
-  });
-}, [status, profileStatus, profileError, user, ready]);
   const value = useMemo(
     () => ({ user, session, status, profileStatus, profileError, ready, signIn, signUp, signOut }),
     [user, session, status, profileStatus, profileError, ready, signIn, signUp, signOut],

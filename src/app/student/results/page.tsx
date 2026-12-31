@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { Award, Lock, ShieldCheck } from "lucide-react";
 import { formatDateTime } from "@/lib/utils";
 import { getMyProjects, getStudentProjectEvaluations, type EvaluationRecord, type ProjectRecord } from "@/services/lifecycle-api";
@@ -9,30 +10,19 @@ import { Badge, Button, Card, CardHeader, ProgressBar } from "@/components/ui";
 export default function ResultsPage() {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [evaluations, setEvaluations] = useState<EvaluationRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void getMyProjects()
-      .then(async projectRows => {
-        const evalLists = await Promise.all(projectRows.map(p => getStudentProjectEvaluations(p.id)));
-        if (active) {
-          setProjects(projectRows);
-          setEvaluations(evalLists.flat());
-        }
-      })
-      .catch(reason => {
-        if (active) setError(reason instanceof Error ? reason.message : "Could not load published results.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, [reloadKey]);
+  const { loading, error } = useRemoteRequest(
+    async isActive => {
+      const projectRows = await getMyProjects();
+      const evalLists = await Promise.all(projectRows.map(p => getStudentProjectEvaluations(p.id)));
+      if (isActive()) {
+        setProjects(projectRows);
+        setEvaluations(evalLists.flat());
+      }
+    },
+    [reloadKey],
+  );
 
   const result = evaluations[0];
   const project = result ? projects.find(p => p.id === result.projectId) : projects[0];

@@ -1,6 +1,6 @@
 import type { Session, User } from "@supabase/supabase-js";
 import type { Role } from "@/types";
-import { supabase } from "@/lib/supabase/client";
+import { supabase, supabaseConfigurationError } from "@/lib/supabase/client";
 
 export type AuthResult<T> =
   | { ok: true; data: T }
@@ -32,6 +32,7 @@ function errorResult<T>(error: unknown): AuthResult<T> {
 }
 
 export async function loginWithEmail(email: string, password: string): Promise<LoginResult> {
+  if (supabaseConfigurationError) return { ok: false, error: supabaseConfigurationError };
   try {
     const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
@@ -46,6 +47,7 @@ export async function loginWithEmail(email: string, password: string): Promise<L
 }
 
 export async function signUpWithEmail(email: string, password: string): Promise<AuthResult<SignupData>> {
+  if (supabaseConfigurationError) return { ok: false, error: supabaseConfigurationError };
   try {
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
@@ -67,6 +69,7 @@ export async function signUpWithEmail(email: string, password: string): Promise<
 }
 
 export async function logout(): Promise<AuthResult<null>> {
+  if (supabaseConfigurationError) return { ok: false, error: supabaseConfigurationError };
   try {
     const { error } = await supabase.auth.signOut();
     if (error) return errorResult(error);
@@ -77,6 +80,7 @@ export async function logout(): Promise<AuthResult<null>> {
 }
 
 export async function getCurrentSession(): Promise<AuthResult<CurrentSessionData>> {
+  if (supabaseConfigurationError) return { ok: false, error: supabaseConfigurationError };
   try {
     const { data, error } = await supabase.auth.getSession();
     if (error) return errorResult(error);

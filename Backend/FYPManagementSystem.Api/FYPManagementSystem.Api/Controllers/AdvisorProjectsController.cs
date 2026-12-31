@@ -152,7 +152,7 @@ public sealed class AdvisorProjectsController : ControllerBase
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid milestone fields",
-                Detail = "Title is required (max 150 chars) and description must not exceed 1000 characters.",
+                Detail = "Enter a title of 150 characters or fewer and a description of 1,000 characters or fewer.",
                 Status = StatusCodes.Status400BadRequest
             });
         }
@@ -231,7 +231,7 @@ public sealed class AdvisorProjectsController : ControllerBase
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid milestone fields",
-                Detail = "Title and description exceed allowed lengths, or status is not Pending or Completed.",
+                Detail = "Enter a title and description within the allowed lengths, and choose Pending or Completed.",
                 Status = StatusCodes.Status400BadRequest
             });
         }
@@ -277,7 +277,7 @@ public sealed class AdvisorProjectsController : ControllerBase
         var advisorId = await ResolveAdvisorId(cancellationToken);
         if (!advisorId.HasValue) return Forbid();
 
-        var decision = request.Decision.Trim().ToLowerInvariant();
+        var decision = request.Decision?.Trim().ToLowerInvariant() ?? string.Empty;
         if (decision is not ("approved" or "revision-requested" or "rejected"))
         {
             return BadRequest(new ProblemDetails
@@ -304,7 +304,9 @@ public sealed class AdvisorProjectsController : ControllerBase
             return Conflict(new ProblemDetails { Title = "Submission is not awaiting review", Status = StatusCodes.Status409Conflict });
         }
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         var now = DateTimeOffset.UtcNow;
         var review = new Review
         {
@@ -342,7 +344,7 @@ public sealed class AdvisorProjectsController : ControllerBase
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
@@ -445,7 +447,7 @@ public sealed class AdvisorProjectsController : ControllerBase
             join session in _dbContext.AcademicSessions.AsNoTracking() on fypGroup.AcademicSessionId equals session.Id
             join assignment in _dbContext.AdvisorAssignments.AsNoTracking() on project.GroupId equals assignment.GroupId
             where project.Id == projectId && assignment.AdvisorId == advisorId.Value && assignment.EndedAt == null
-            select new { Project = project, Session = session }
+            select new { Project = project, Session = session, SessionId = fypGroup.AcademicSessionId }
         ).FirstOrDefaultAsync(cancellationToken);
         if (assignedProject is null) return NotFound();
 
@@ -472,7 +474,7 @@ public sealed class AdvisorProjectsController : ControllerBase
         }
 
         var criteria = await _dbContext.RubricCriteria.AsNoTracking()
-            .Where(c => c.IsActive)
+            .Where(c => c.IsActive && (c.AcademicSessionId == null || c.AcademicSessionId == assignedProject.SessionId))
             .ToDictionaryAsync(c => c.Id, cancellationToken);
         if (criteria.Count == 0)
         {
@@ -482,6 +484,14 @@ public sealed class AdvisorProjectsController : ControllerBase
         if (request.Scores is null || request.Scores.Count == 0)
         {
             return BadRequest(new ProblemDetails { Title = "Criterion scores are required", Status = StatusCodes.Status400BadRequest });
+        }
+        if (request.Scores.Select(score => score.RubricCriterionId).Distinct().Count() != request.Scores.Count)
+        {
+            return BadRequest(new ProblemDetails { Title = "Duplicate rubric criterion", Detail = "Each rubric criterion may appear only once.", Status = StatusCodes.Status400BadRequest });
+        }
+        if (request.Scores.Count != criteria.Count || request.Scores.Any(score => !criteria.ContainsKey(score.RubricCriterionId)))
+        {
+            return BadRequest(new ProblemDetails { Title = "Incomplete rubric scores", Detail = "Provide one score for every active criterion for this academic session.", Status = StatusCodes.Status400BadRequest });
         }
 
         foreach (var scoreInput in request.Scores)
@@ -496,6 +506,15 @@ public sealed class AdvisorProjectsController : ControllerBase
                 {
                     Title = "Invalid criterion score",
                     Detail = $"Score for {criterion.Name} must be between 0 and {criterion.MaximumMarks}.",
+                    Status = StatusCodes.Status400BadRequest
+                });
+            }
+            if ((scoreInput.Comments?.Length ?? 0) > 1000)
+            {
+                return BadRequest(new ProblemDetails
+                {
+                    Title = "Criterion comments are too long",
+                    Detail = "Comments for each criterion must be 1,000 characters or fewer.",
                     Status = StatusCodes.Status400BadRequest
                 });
             }
@@ -515,7 +534,22 @@ public sealed class AdvisorProjectsController : ControllerBase
             return Conflict(new ProblemDetails { Title = "Submitted evaluation cannot be reverted to draft", Status = StatusCodes.Status409Conflict });
         }
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        var existingScores = existing is null
+            ? new List<EvaluationScore>()
+            : await _dbContext.EvaluationScores
+                .Include(score => score.RubricCriterion)
+                .Where(score => score.EvaluationId == existing.Id)
+                .ToListAsync(cancellationToken);
+        var existingComments = existingScores.ToDictionary(score => score.RubricCriterionId, score => score.Comments);
+        // A rubric can change between sessions or be deactivated after an
+        // evaluation was drafted. Only replace criteria in the current editable
+        // rubric; retain historical scores for every other criterion.
+        var retainedScores = existingScores
+            .Where(score => !criteria.ContainsKey(score.RubricCriterionId))
+            .ToList();
         if (existing is null)
         {
             existing = new Evaluation
@@ -537,21 +571,47 @@ public sealed class AdvisorProjectsController : ControllerBase
             existing.Feedback = request.Feedback?.Trim();
             if (!request.IsDraft) existing.SubmittedAt ??= now;
 
-            var oldScores = await _dbContext.EvaluationScores
-                .Where(s => s.EvaluationId == existing.Id)
-                .ToListAsync(cancellationToken);
-            _dbContext.EvaluationScores.RemoveRange(oldScores);
         }
 
-        var newScores = request.Scores.Select(s => new EvaluationScore
+        var existingScoreByCriterion = existingScores.ToDictionary(score => score.RubricCriterionId);
+        var requestedCriterionIds = request.Scores.Select(score => score.RubricCriterionId).ToHashSet();
+        var newScores = new List<EvaluationScore>();
+        foreach (var scoreInput in request.Scores)
         {
-            Id = Guid.NewGuid(),
-            EvaluationId = existing.Id,
-            RubricCriterionId = s.RubricCriterionId,
-            AwardedMarks = s.AwardedMarks,
-            Comments = s.Comments?.Trim()
-        }).ToList();
-        _dbContext.EvaluationScores.AddRange(newScores);
+            var comments = scoreInput.Comments?.Trim() ?? existingComments.GetValueOrDefault(scoreInput.RubricCriterionId);
+            if (criteria.ContainsKey(scoreInput.RubricCriterionId) &&
+                existingScoreByCriterion.TryGetValue(scoreInput.RubricCriterionId, out var existingScore))
+            {
+                existingScore.AwardedMarks = scoreInput.AwardedMarks;
+                existingScore.Comments = comments;
+                newScores.Add(existingScore);
+            }
+            else
+            {
+                var newScore = new EvaluationScore
+                {
+                    Id = Guid.NewGuid(),
+                    EvaluationId = existing.Id,
+                    RubricCriterionId = scoreInput.RubricCriterionId,
+                    AwardedMarks = scoreInput.AwardedMarks,
+                    Comments = comments
+                };
+                _dbContext.EvaluationScores.Add(newScore);
+                newScores.Add(newScore);
+            }
+        }
+
+        // The request must contain every active session criterion. Remove only
+        // an obsolete editable row if an older client omitted one; never remove
+        // a retained score outside the current rubric.
+        foreach (var existingScore in existingScores)
+        {
+            if (criteria.ContainsKey(existingScore.RubricCriterionId) &&
+                !requestedCriterionIds.Contains(existingScore.RubricCriterionId))
+            {
+                _dbContext.EvaluationScores.Remove(existingScore);
+            }
+        }
 
         _dbContext.AuditLogs.Add(new AuditLog
         {
@@ -579,12 +639,15 @@ public sealed class AdvisorProjectsController : ControllerBase
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
-        var scoreDtos = newScores
+        var responseCriteria = criteria.Values
+            .Concat(retainedScores.Select(score => score.RubricCriterion))
+            .ToDictionary(criterion => criterion.Id);
+        var scoreDtos = retainedScores.Concat(newScores)
             .Select(s =>
             {
-                var c = criteria[s.RubricCriterionId];
+                var c = responseCriteria[s.RubricCriterionId];
                 return new EvaluationScoreDto(s.Id, c.Id, c.Name, c.MaximumMarks, s.AwardedMarks, s.Comments);
             })
             .OrderBy(s => s.CriterionName)

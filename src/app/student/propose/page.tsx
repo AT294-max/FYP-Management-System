@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { CheckCircle2, Loader2, Plus, RotateCcw, Send, Trash2 } from "lucide-react";
 import { Avatar, Button, Card, CardHeader, EmptyState, Field, Input, Textarea, StatusBadge } from "@/components/ui";
 import { getMyGroups, removeProposalMember, submitGroupProposal, addProposalMember, type GroupWorkflow } from "@/services/lifecycle-api";
@@ -15,8 +16,6 @@ interface ProposalDraft {
 
 export default function ProposeGroupPage() {
   const [groups, setGroups] = useState<GroupWorkflow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [projectTitle, setProjectTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -47,14 +46,12 @@ export default function ProposeGroupPage() {
     setFormError(null);
   };
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true); setLoadError(null);
-    void getMyGroups().then(value => { if (active) setGroups(value); })
-      .catch(error => { if (active) setLoadError(error instanceof Error ? error.message : "Could not load your group records."); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [reloadKey]);
+  const { loading, error: loadError } = useRemoteRequest(
+    isActive => getMyGroups().then(value => {
+      if (isActive()) setGroups(value);
+    }),
+    [reloadKey],
+  );
 
   const activeGroup = groups.find(group => group.status.toLowerCase() === "active");
   const pendingProposal = groups.find(group => group.formationMethod === "StudentProposal" && group.status.toLowerCase() === "pending");

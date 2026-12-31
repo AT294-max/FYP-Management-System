@@ -1,5 +1,5 @@
 import type { DemoUser, Role } from "@/types";
-import { supabase } from "@/lib/supabase/client";
+import { supabase, supabaseConfigurationError } from "@/lib/supabase/client";
 
 export type ApiErrorKind =
   | "configuration"
@@ -53,6 +53,7 @@ async function extractErrorMessage(response: Response, fallback: string): Promis
 }
 
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  if (supabaseConfigurationError) throw new ApiError(supabaseConfigurationError, "configuration");
   if (!apiBaseUrl) {
     throw new ApiError("Missing NEXT_PUBLIC_API_BASE_URL configuration.", "configuration");
   }
@@ -116,6 +117,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
 }
 
 export async function apiDownload(path: string, fallbackFileName: string): Promise<void> {
+  if (supabaseConfigurationError) throw new ApiError(supabaseConfigurationError, "configuration");
   if (!apiBaseUrl) {
     throw new ApiError("Missing NEXT_PUBLIC_API_BASE_URL configuration.", "configuration");
   }
@@ -151,7 +153,9 @@ export async function apiDownload(path: string, fallbackFileName: string): Promi
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(objectUrl);
+  // Keep the object URL alive until the browser has started the download.
+  // Revoking it synchronously can cancel downloads in some browsers.
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
 interface RawUserProfile {

@@ -45,7 +45,7 @@ public sealed class AdminGroupsController : ControllerBase
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid filter",
-                Detail = "Status must be at most 30 characters, formation method at most 50 characters, and search at most 200 characters.",
+                Detail = "Status must be 30 characters or fewer, group type 50 characters or fewer, and search text 200 characters or fewer.",
                 Status = StatusCodes.Status400BadRequest
             });
         }
@@ -145,7 +145,7 @@ public sealed class AdminGroupsController : ControllerBase
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid group members",
-                Detail = "Student list must not contain duplicates.",
+                Detail = "Choose each student only once.",
                 Status = StatusCodes.Status400BadRequest
             });
         }
@@ -160,7 +160,9 @@ public sealed class AdminGroupsController : ControllerBase
             });
         }
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
         var session = await _dbContext.AcademicSessions
             .AsNoTracking()
             .FirstOrDefaultAsync(item => item.Id == request.AcademicSessionId, cancellationToken);
@@ -186,7 +188,7 @@ public sealed class AdminGroupsController : ControllerBase
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid group members",
-                Detail = "Every selected student must have an active student application profile.",
+                Detail = "Every selected student must have an active student profile.",
                 Status = StatusCodes.Status400BadRequest
             });
         }
@@ -195,15 +197,15 @@ public sealed class AdminGroupsController : ControllerBase
             .AsNoTracking()
             .AnyAsync(member => request.StudentIds.Contains(member.StudentId) &&
                                 member.AcademicSessionId == request.AcademicSessionId &&
-                                member.Status == "Active", cancellationToken);
-        if (alreadyAssigned) return Conflict(new ProblemDetails { Title = "Student already has an active group", Status = StatusCodes.Status409Conflict });
+                                (member.Status == "Active" || member.Status == "Pending"), cancellationToken);
+        if (alreadyAssigned) return Conflict(new ProblemDetails { Title = "Student already has a group membership in this session", Status = StatusCodes.Status409Conflict });
 
         if (request.AdvisorId.HasValue && !await IsActiveAdvisor(request.AdvisorId.Value, cancellationToken))
         {
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid advisor",
-                Detail = "The advisor must have an active advisor application profile.",
+                Detail = "The selected advisor must have an active advisor profile.",
                 Status = StatusCodes.Status400BadRequest
             });
         }
@@ -263,7 +265,7 @@ public sealed class AdminGroupsController : ControllerBase
             Action = "Created group",
             EntityType = "FypGroup",
             EntityId = group.Id,
-            Details = $"Admin-created group in {session.Name} with {students.Count} members.",
+            Details = $"Group created by an administrator in {session.Name} with {students.Count} members.",
             CreatedAt = now
         });
 
@@ -294,14 +296,14 @@ public sealed class AdminGroupsController : ControllerBase
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
             return Conflict(new ProblemDetails
             {
-                Title = "Group conflicts with existing records",
-                Detail = "A selected student or advisor assignment conflicts with an existing group record.",
+                Title = "Group conflicts with another group",
+                Detail = "A selected student or advisor assignment conflicts with another group.",
                 Status = StatusCodes.Status409Conflict
             });
         }
@@ -342,7 +344,7 @@ public sealed class AdminGroupsController : ControllerBase
                 Action = "Archived group",
                 EntityType = "FypGroup",
                 EntityId = group.Id,
-                Details = "Group archived and active memberships/assignments closed.",
+                Details = "Group archived; memberships and advisor assignments closed.",
                 CreatedAt = now
             });
         }
@@ -358,12 +360,31 @@ public sealed class AdminGroupsController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var adminUserId)) return Unauthorized();
-        var group = await _dbContext.FypGroups.FirstOrDefaultAsync(item => item.Id == groupId, cancellationToken);
+        var group = await (
+            from fypGroup in _dbContext.FypGroups.AsNoTracking()
+            join session in _dbContext.AcademicSessions.AsNoTracking() on fypGroup.AcademicSessionId equals session.Id
+            join project in _dbContext.Projects.AsNoTracking() on fypGroup.Id equals project.GroupId into projects
+            from project in projects.DefaultIfEmpty()
+            where fypGroup.Id == groupId
+            select new
+            {
+                fypGroup.Id,
+                fypGroup.Status,
+                SessionName = session.Name,
+                ProjectTitle = project == null ? null : project.Title
+            }
+        ).FirstOrDefaultAsync(cancellationToken);
         if (group is null) return NotFound();
         if (group.Status != "Active") return Conflict(new ProblemDetails { Title = "Only active groups can be assigned", Status = StatusCodes.Status409Conflict });
-        if (!await IsActiveAdvisor(advisorId, cancellationToken))
+        var advisor = await (
+            from advisorRow in _dbContext.Advisors.AsNoTracking()
+            join user in _dbContext.Users.AsNoTracking() on advisorRow.UserId equals user.Id
+            where advisorRow.Id == advisorId && user.IsActive && user.Role == "advisor"
+            select new { advisorRow.Id, advisorRow.UserId, user.FullName }
+        ).FirstOrDefaultAsync(cancellationToken);
+        if (advisor is null)
         {
-            return BadRequest(new ProblemDetails { Title = "Invalid advisor", Detail = "The advisor must have an active advisor application profile.", Status = StatusCodes.Status400BadRequest });
+            return BadRequest(new ProblemDetails { Title = "Invalid advisor", Detail = "The selected advisor must have an active advisor profile.", Status = StatusCodes.Status400BadRequest });
         }
 
         var existing = await _dbContext.AdvisorAssignments
@@ -374,6 +395,7 @@ public sealed class AdminGroupsController : ControllerBase
         }
 
         var now = DateTimeOffset.UtcNow;
+        var projectLabel = group.ProjectTitle ?? "this FYP group";
         if (existing is not null) existing.EndedAt = now;
         _dbContext.AdvisorAssignments.Add(new AdvisorAssignment
         {
@@ -391,14 +413,11 @@ public sealed class AdminGroupsController : ControllerBase
             Action = existing is not null ? "Reassigned advisor" : "Assigned advisor",
             EntityType = "FypGroup",
             EntityId = groupId,
-            Details = $"Assigned advisor {advisorId} to group {groupId}.",
+            Details = $"Assigned advisor {advisor.FullName} to {projectLabel} in {group.SessionName}.",
             CreatedAt = now
         });
 
-        var advisorUserId = await _dbContext.Advisors.AsNoTracking()
-            .Where(a => a.Id == advisorId)
-            .Select(a => a.UserId)
-            .FirstOrDefaultAsync(cancellationToken);
+        var advisorUserId = advisor.UserId;
         var memberUserIds = await _dbContext.GroupMembers.AsNoTracking()
             .Where(m => m.GroupId == groupId && m.Status == "Active")
             .Select(m => m.Student.UserId)
@@ -428,11 +447,15 @@ public sealed class AdminGroupsController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var adminUserId)) return Unauthorized();
-        var decision = request.Decision.Trim().ToLowerInvariant();
+        var decision = request.Decision?.Trim().ToLowerInvariant() ?? string.Empty;
         if (decision is not ("approved" or "rejected"))
         {
             return BadRequest(new ProblemDetails { Title = "Invalid decision", Detail = "Decision must be approved or rejected.", Status = StatusCodes.Status400BadRequest });
         }
+
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
 
         var group = await _dbContext.FypGroups
             .FirstOrDefaultAsync(item => item.Id == groupId && item.FormationMethod == "StudentProposal", cancellationToken);
@@ -463,7 +486,8 @@ public sealed class AdminGroupsController : ControllerBase
             var alreadyActive = await _dbContext.GroupMembers
                 .AsNoTracking()
                 .AnyAsync(member => member.GroupId != groupId && studentIds.Contains(member.StudentId) &&
-                                    member.AcademicSessionId == group.AcademicSessionId && member.Status == "Active", cancellationToken);
+                                    member.AcademicSessionId == group.AcademicSessionId &&
+                                    (member.Status == "Active" || member.Status == "Pending"), cancellationToken);
             if (alreadyActive) return Conflict(new ProblemDetails { Title = "A proposal member already has an active group in this session", Status = StatusCodes.Status409Conflict });
 
             group.Status = "Active";
@@ -509,6 +533,7 @@ public sealed class AdminGroupsController : ControllerBase
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
@@ -625,7 +650,7 @@ public sealed class AdminGroupsController : ControllerBase
             error = new BadRequestObjectResult(new ProblemDetails
             {
                 Title = "Invalid pagination",
-                Detail = $"Page must be at least 1 and pageSize must be between 1 and {MaximumPageSize}.",
+                Detail = $"Page must be at least 1, and page size must be between 1 and {MaximumPageSize}.",
                 Status = StatusCodes.Status400BadRequest
             });
             return false;

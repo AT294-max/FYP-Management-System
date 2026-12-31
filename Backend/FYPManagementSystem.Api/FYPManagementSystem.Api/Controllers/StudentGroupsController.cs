@@ -106,7 +106,7 @@ public sealed class StudentGroupsController : ControllerBase
         var registrationNumbers = request.MemberRegistrationNumbers ?? [];
 
         var normalizedRegistrationNumbers = registrationNumbers
-            .Select(value => value.Trim())
+            .Select(value => value?.Trim() ?? string.Empty)
             .ToArray();
         if (normalizedRegistrationNumbers.Any(string.IsNullOrWhiteSpace) ||
             normalizedRegistrationNumbers.Distinct(StringComparer.OrdinalIgnoreCase).Count() != normalizedRegistrationNumbers.Length)
@@ -115,7 +115,9 @@ public sealed class StudentGroupsController : ControllerBase
         }
 
         var now = DateTimeOffset.UtcNow;
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
         var student = await _dbContext.Students
             .AsNoTracking()
             .Where(item => item.Id == studentId.Value)
@@ -147,13 +149,9 @@ public sealed class StudentGroupsController : ControllerBase
             .AnyAsync(member => member.StudentId == studentId.Value && member.AcademicSessionId == session.Id && member.Status == "Active", cancellationToken);
         if (studentHasGroup) return Conflict(new ProblemDetails { Title = "You already belong to an active group in this session", Status = StatusCodes.Status409Conflict });
 
-        var hasPendingProposal = await (
-            from member in _dbContext.GroupMembers.AsNoTracking()
-            join fypGroup in _dbContext.FypGroups.AsNoTracking() on member.GroupId equals fypGroup.Id
-            where member.StudentId == studentId.Value && member.AcademicSessionId == session.Id &&
-                member.Status == "Pending" && fypGroup.FormationMethod == "StudentProposal" && fypGroup.Status == "Pending"
-            select fypGroup.Id).AnyAsync(cancellationToken);
-        if (hasPendingProposal) return Conflict(new ProblemDetails { Title = "You already have a pending group proposal", Status = StatusCodes.Status409Conflict });
+        var hasPendingMembership = await _dbContext.GroupMembers.AsNoTracking()
+            .AnyAsync(member => member.StudentId == studentId.Value && member.AcademicSessionId == session.Id && member.Status == "Pending", cancellationToken);
+        if (hasPendingMembership) return Conflict(new ProblemDetails { Title = "You already have a pending group membership", Status = StatusCodes.Status409Conflict });
 
         var normalizedUpper = normalizedRegistrationNumbers.Select(n => n.ToUpperInvariant()).ToArray();
         var teammates = await _dbContext.Students
@@ -166,7 +164,7 @@ public sealed class StudentGroupsController : ControllerBase
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid teammate",
-                Detail = "Each registration number must identify an active student application profile.",
+                Detail = "Each registration number must belong to an active student.",
                 Status = StatusCodes.Status400BadRequest
             });
         }
@@ -176,8 +174,9 @@ public sealed class StudentGroupsController : ControllerBase
 
         var anyTeammateAssigned = await _dbContext.GroupMembers
             .AsNoTracking()
-            .AnyAsync(member => teammateIds.Contains(member.StudentId) && member.AcademicSessionId == session.Id && member.Status == "Active", cancellationToken);
-        if (anyTeammateAssigned) return Conflict(new ProblemDetails { Title = "A teammate already belongs to an active group in this session", Status = StatusCodes.Status409Conflict });
+            .AnyAsync(member => teammateIds.Contains(member.StudentId) && member.AcademicSessionId == session.Id &&
+                (member.Status == "Active" || member.Status == "Pending"), cancellationToken);
+        if (anyTeammateAssigned) return Conflict(new ProblemDetails { Title = "A teammate already belongs to a group in this session", Status = StatusCodes.Status409Conflict });
 
         var group = new FypGroup
         {
@@ -212,7 +211,7 @@ public sealed class StudentGroupsController : ControllerBase
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
@@ -230,22 +229,25 @@ public sealed class StudentGroupsController : ControllerBase
     {
         var studentId = await ResolveStudentId(cancellationToken);
         if (!studentId.HasValue) return Forbid();
-        var registrationNumber = request.RegistrationNumber.Trim();
+        var registrationNumber = request.RegistrationNumber?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(registrationNumber) || registrationNumber.Length > 50)
         {
             return BadRequest(new ProblemDetails { Title = "Invalid registration number", Status = StatusCodes.Status400BadRequest });
         }
 
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
+
         var group = await _dbContext.FypGroups.FirstOrDefaultAsync(item => item.Id == groupId, cancellationToken);
         if (group is null) return NotFound();
+        var isOwner = await _dbContext.GroupMembers.AnyAsync(member =>
+            member.GroupId == groupId && member.StudentId == studentId.Value && member.Status == "Pending", cancellationToken);
+        if (!isOwner || group.CreatedByUserId != await GetUserIdForStudent(studentId.Value, cancellationToken)) return Forbid();
         if (group.FormationMethod != "StudentProposal" || group.Status != "Pending")
         {
             return Conflict(new ProblemDetails { Title = "Members can only be added to your pending proposal", Status = StatusCodes.Status409Conflict });
         }
-
-        var isOwner = await _dbContext.GroupMembers.AnyAsync(member =>
-            member.GroupId == groupId && member.StudentId == studentId.Value && member.Status == "Pending", cancellationToken);
-        if (!isOwner || group.CreatedByUserId != await GetUserIdForStudent(studentId.Value, cancellationToken)) return Forbid();
 
         var session = await _dbContext.AcademicSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == group.AcademicSessionId, cancellationToken);
         var maxMembers = session?.MaxGroupSize ?? 4;
@@ -263,8 +265,9 @@ public sealed class StudentGroupsController : ControllerBase
         var alreadyMember = await _dbContext.GroupMembers.AnyAsync(member => member.GroupId == groupId && member.StudentId == teammate.Id && member.Status != "Removed", cancellationToken);
         if (alreadyMember) return Conflict(new ProblemDetails { Title = "Student is already a proposal member", Status = StatusCodes.Status409Conflict });
 
-        var belongsToGroup = await _dbContext.GroupMembers.AnyAsync(member => member.StudentId == teammate.Id && member.AcademicSessionId == group.AcademicSessionId && member.Status == "Active", cancellationToken);
-        if (belongsToGroup) return Conflict(new ProblemDetails { Title = "Student already has an active group in this session", Status = StatusCodes.Status409Conflict });
+        var belongsToGroup = await _dbContext.GroupMembers.AnyAsync(member => member.StudentId == teammate.Id && member.AcademicSessionId == group.AcademicSessionId &&
+            (member.Status == "Active" || member.Status == "Pending"), cancellationToken);
+        if (belongsToGroup) return Conflict(new ProblemDetails { Title = "Student already has a group membership in this session", Status = StatusCodes.Status409Conflict });
 
         _dbContext.GroupMembers.Add(new GroupMember
         {
@@ -278,6 +281,7 @@ public sealed class StudentGroupsController : ControllerBase
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
@@ -294,13 +298,12 @@ public sealed class StudentGroupsController : ControllerBase
         if (!studentId.HasValue) return Forbid();
         var group = await _dbContext.FypGroups.FirstOrDefaultAsync(item => item.Id == groupId, cancellationToken);
         if (group is null) return NotFound();
+        var isOwner = await _dbContext.GroupMembers.AnyAsync(member => member.GroupId == groupId && member.StudentId == studentId.Value && member.Status == "Pending", cancellationToken);
+        if (!isOwner || group.CreatedByUserId != await GetUserIdForStudent(studentId.Value, cancellationToken)) return Forbid();
         if (group.FormationMethod != "StudentProposal" || group.Status != "Pending")
         {
             return Conflict(new ProblemDetails { Title = "Members can only be removed from your pending proposal", Status = StatusCodes.Status409Conflict });
         }
-
-        var isOwner = await _dbContext.GroupMembers.AnyAsync(member => member.GroupId == groupId && member.StudentId == studentId.Value && member.Status == "Pending", cancellationToken);
-        if (!isOwner || group.CreatedByUserId != await GetUserIdForStudent(studentId.Value, cancellationToken)) return Forbid();
         if (memberStudentId == studentId.Value) return BadRequest(new ProblemDetails { Title = "Proposal owner cannot remove themselves", Status = StatusCodes.Status400BadRequest });
 
         var member = await _dbContext.GroupMembers.FirstOrDefaultAsync(item => item.GroupId == groupId && item.StudentId == memberStudentId && item.Status == "Pending", cancellationToken);

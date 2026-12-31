@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { Bell, CalendarClock, CheckCheck, CircleAlert, CircleCheck, GraduationCap, Info, LogOut, Menu, X } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { portalPathForRole } from "@/services/auth";
@@ -46,53 +47,47 @@ function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<BackendNotification[]>([]);
   const [unread, setUnread] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [actionError, setActionError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
-
-  const loadNotifications = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await getMyNotifications(20);
-      setNotifications(data.items);
-      setUnread(data.unreadCount);
-    } catch {
-      // Keep UI quiet on background notification poll failure.
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadNotifications();
-  }, [loadNotifications]);
+  const { loading, error } = useRemoteRequest(
+    isActive => getMyNotifications(20).then(data => {
+      if (isActive()) {
+        setNotifications(data.items);
+        setUnread(data.unreadCount);
+      }
+    }),
+    [open, reloadKey],
+  );
 
   useEffect(() => {
     if (!open) return;
-    void loadNotifications();
     const handler = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
-  }, [open, loadNotifications]);
+  }, [open]);
 
   const handleMarkOne = async (id: string) => {
+    setActionError(null);
     try {
       await markNotificationRead(id);
       setNotifications(list => list.map(item => (item.id === id ? { ...item, isRead: true } : item)));
       setUnread(count => Math.max(0, count - 1));
-    } catch {
-      // Ignore transient mark-read failure.
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : "Could not mark the notification as read.");
     }
   };
 
   const handleMarkAll = async () => {
+    setActionError(null);
     try {
       await markAllNotificationsRead();
       setNotifications(list => list.map(item => ({ ...item, isRead: true })));
       setUnread(0);
-    } catch {
-      // Ignore transient mark-all failure.
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : "Could not mark all notifications as read.");
     }
   };
 
@@ -125,8 +120,14 @@ function NotificationBell() {
               </button>
             ) : null}
           </div>
+          {actionError ? <p role="alert" className="border-b border-red-100 bg-red-50 px-4 py-2 text-xs text-red-700">{actionError}</p> : null}
           <div className="scroll-slim max-h-[380px] overflow-y-auto">
-            {loading && notifications.length === 0 ? (
+            {error ? (
+              <div className="px-4 py-6 text-center">
+                <p role="alert" className="text-sm text-red-700">Could not load notifications. {error}</p>
+                <button type="button" className="mt-3 text-xs font-semibold text-brand-700 underline" onClick={() => setReloadKey(key => key + 1)}>Retry</button>
+              </div>
+            ) : loading && notifications.length === 0 ? (
               <p className="px-4 py-8 text-center text-sm text-ink-soft">Loading notifications…</p>
             ) : notifications.length === 0 ? (
               <p className="px-4 py-8 text-center text-sm text-ink-soft">You are all caught up.</p>
@@ -167,12 +168,20 @@ function SidebarContent({ role, nav, onNavigate }: { role: Role; nav: NavEntry[]
   const { user, signOut } = useAuth();
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
 
   const handleSignOut = async () => {
     setSigningOut(true);
+    setSignOutError(null);
     try {
-      await signOut();
-      router.replace("/login");
+      const result = await signOut();
+      if (result.ok) {
+        router.replace("/login");
+      } else {
+        setSignOutError(result.error);
+      }
+    } catch (error) {
+      setSignOutError(error instanceof Error ? error.message : "Could not sign out. Please try again.");
     } finally {
       setSigningOut(false);
     }
@@ -231,6 +240,7 @@ function SidebarContent({ role, nav, onNavigate }: { role: Role; nav: NavEntry[]
           >
             <LogOut className="h-3.5 w-3.5" /> {signingOut ? "Signing out…" : "Sign out"}
           </button>
+          {signOutError ? <p role="alert" className="mt-2 text-xs leading-relaxed text-red-700">{signOutError}</p> : null}
         </div>
       </div>
     </div>
@@ -238,29 +248,49 @@ function SidebarContent({ role, nav, onNavigate }: { role: Role; nav: NavEntry[]
 }
 
 export function PortalShell({ role, nav, children }: { role: Role; nav: NavEntry[]; children: ReactNode }) {
-  const { user, ready } = useAuth();
+  const { user, ready, status, profileError } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const wrongRole = ready && (!user || user.role !== role);
+  const wrongRole = ready && user !== null && user.role !== role;
+  const needsLogin = ready && status === "unauthenticated";
 
   useEffect(() => {
-    if (!wrongRole) return;
-    router.replace(user ? portalPathForRole(user.role) : "/login");
-  }, [wrongRole, user, router]);
+    if (wrongRole && user) {
+      router.replace(portalPathForRole(user.role));
+    } else if (needsLogin) {
+      router.replace("/login");
+    }
+  }, [needsLogin, wrongRole, user, router]);
 
   const title = useMemo(() => {
     const match = [...nav].filter((n) => n.href).sort((a, b) => (b.href!.length - a.href!.length)).find((n) => pathname === n.href || pathname.startsWith(`${n.href}/`));
     return match?.label ?? roleLabels[role];
   }, [nav, pathname, role]);
 
-  if (!ready || wrongRole) {
+  if (!ready || wrongRole || needsLogin) {
     return (
       <div className="grid min-h-screen place-items-center bg-paper">
         <div className="flex flex-col items-center gap-3 text-ink-soft">
           <span className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-brand-700" />
           <p className="text-sm">{ready ? (user ? `Redirecting to ${user.role} portal…` : "Redirecting to sign in…") : "Loading workspace…"}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "authenticated" && !user) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-paper px-5">
+        <div role="alert" className="w-full max-w-md rounded-2xl border border-red-200 bg-white p-6 shadow-card">
+          <h2 className="font-display text-xl font-semibold text-ink">We could not load your portal profile</h2>
+          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+            {profileError ?? "Your account is signed in, but its application role is unavailable. Contact an administrator or return to sign in."}
+          </p>
+          <Link href="/login" className="mt-5 inline-flex rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-800">
+            Return to sign in
+          </Link>
         </div>
       </div>
     );

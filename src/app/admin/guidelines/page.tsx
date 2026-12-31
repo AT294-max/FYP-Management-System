@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { BookOpen, Pencil, Plus } from "lucide-react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { useToast } from "@/hooks/use-toast";
 import { formatDate } from "@/lib/utils";
 import {
@@ -15,8 +16,6 @@ import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Textarea 
 export default function GuidelinesPage() {
   const { toast } = useToast();
   const [guidelines, setGuidelines] = useState<GuidelineRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [editor, setEditor] = useState<GuidelineRecord | null>(null);
@@ -30,16 +29,12 @@ export default function GuidelinesPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void getAdminGuidelines()
-      .then(rows => { if (active) setGuidelines(rows); })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "Could not load guidelines."); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [reloadKey]);
+  const { loading, error } = useRemoteRequest(
+    isActive => getAdminGuidelines().then(rows => {
+      if (isActive()) setGuidelines(rows);
+    }),
+    [reloadKey],
+  );
 
   const openEditor = (g: GuidelineRecord) => {
     setFormError(null);

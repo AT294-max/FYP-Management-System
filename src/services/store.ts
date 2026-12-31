@@ -78,7 +78,7 @@ class MockStore {
     this.outbox.enqueue({ ...item, id: this.nextId("ntf"), read: false, createdAt: new Date().toISOString() });
   }
 
-  /** Append-only audit trail for consequential actions. */
+  /** Permanent audit history for consequential actions. */
   log(entry: Omit<AuditLog, "id" | "at">): void {
     const record: AuditLog = { ...entry, id: this.nextId("log"), at: new Date().toISOString() };
     this.audit.set(record.id, record);

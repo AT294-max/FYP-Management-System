@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { BookOpen, CalendarClock, FileText, Users } from "lucide-react";
 import { Avatar, Badge, Card, CardHeader, EmptyState, StatusBadge } from "@/components/ui";
 import {
@@ -11,68 +12,49 @@ import {
   type MilestoneRecord,
   type SubmissionRecord,
 } from "@/services/lifecycle-api";
-import { formatDate, formatDateTime } from "@/lib/utils";
+import { formatDate, formatDateTime, formatFormationMethod } from "@/lib/utils";
 
 export default function AdvisorGroupsPage() {
   const [groups, setGroups] = useState<AdvisorGroup[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [submissions, setSubmissions] = useState<SubmissionRecord[]>([]);
   const [milestones, setMilestones] = useState<MilestoneRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void getAdvisorGroups()
-      .then(rows => {
-        if (active) {
-          setGroups(rows);
-          setSelectedId(current => (current && rows.some(r => r.groupId === current) ? current : rows[0]?.groupId ?? null));
-        }
-      })
-      .catch(reason => {
-        if (active) setError(reason instanceof Error ? reason.message : "Could not load assigned groups.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, [reloadKey]);
+  const { loading, error } = useRemoteRequest(
+    isActive => getAdvisorGroups().then(rows => {
+      if (isActive()) {
+        setGroups(rows);
+        setSelectedId(current => (current && rows.some(r => r.groupId === current) ? current : rows[0]?.groupId ?? null));
+      }
+    }),
+    [reloadKey],
+  );
 
   const selected = groups.find(group => group.groupId === selectedId) ?? groups[0];
+  const selectedGroupId = selected?.groupId ?? null;
 
-  useEffect(() => {
-    if (!selected) {
-      setSubmissions([]);
-      setMilestones([]);
-      return;
-    }
-    let active = true;
-    setDetailLoading(true);
-    setDetailError(null);
-    void Promise.all([
-      getAdvisorGroupSubmissions(selected.groupId),
-      getAdvisorGroupMilestones(selected.groupId),
-    ])
-      .then(([subRows, msRows]) => {
-        if (active) {
-          setSubmissions(subRows);
-          setMilestones(msRows);
+  const { loading: detailLoading, error: detailError } = useRemoteRequest(
+    async isActive => {
+      if (!selectedGroupId) {
+        await Promise.resolve();
+        if (isActive()) {
+          setSubmissions([]);
+          setMilestones([]);
         }
-      })
-      .catch(reason => {
-        if (active) setDetailError(reason instanceof Error ? reason.message : "Could not load group details.");
-      })
-      .finally(() => {
-        if (active) setDetailLoading(false);
-      });
-    return () => { active = false; };
-  }, [selected?.groupId, reloadKey]);
+        return;
+      }
+      const [subRows, msRows] = await Promise.all([
+        getAdvisorGroupSubmissions(selectedGroupId),
+        getAdvisorGroupMilestones(selectedGroupId),
+      ]);
+      if (isActive()) {
+        setSubmissions(subRows);
+        setMilestones(msRows);
+      }
+    },
+    [selectedGroupId, reloadKey],
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -114,7 +96,7 @@ export default function AdvisorGroupsPage() {
               <Card>
                 <CardHeader
                   title={selected.projectTitle ?? "Project details unavailable"}
-                  subtitle={`${selected.academicSessionName} · ${selected.formationMethod}`}
+                  subtitle={`${selected.academicSessionName} · ${formatFormationMethod(selected.formationMethod)}`}
                   action={<StatusBadge status={(selected.projectStatus ?? selected.status).toLowerCase()} />}
                 />
                 <div className="px-5 py-5">
@@ -141,8 +123,10 @@ export default function AdvisorGroupsPage() {
               ) : null}
 
               <Card>
-                <CardHeader title="Submissions" subtitle="Submitted records for this assigned group" />
-                {detailLoading ? (
+                <CardHeader title="Submissions" subtitle="Deliverables submitted for this group" />
+                {detailError ? (
+                  <p className="p-5 text-sm text-ink-soft">Submission details are unavailable.</p>
+                ) : detailLoading ? (
                   <p role="status" className="p-5 text-sm text-ink-soft">Loading submissions…</p>
                 ) : submissions.length === 0 ? (
                   <div className="p-5"><EmptyState icon={<FileText className="h-5 w-5" />} title="No submissions yet" /></div>
@@ -164,7 +148,9 @@ export default function AdvisorGroupsPage() {
 
               <Card>
                 <CardHeader title="Milestones" subtitle="Project milestones for this assigned group" />
-                {detailLoading ? (
+                {detailError ? (
+                  <p className="p-5 text-sm text-ink-soft">Milestone details are unavailable.</p>
+                ) : detailLoading ? (
                   <p role="status" className="p-5 text-sm text-ink-soft">Loading milestones…</p>
                 ) : milestones.length === 0 ? (
                   <div className="p-5"><EmptyState icon={<CalendarClock className="h-5 w-5" />} title="No milestones yet" body="Create milestones from the Milestones tab." /></div>

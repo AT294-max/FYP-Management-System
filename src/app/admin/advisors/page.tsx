@@ -5,6 +5,7 @@ import { Pencil, Plus, Power, Users } from "lucide-react";
 import { Avatar, Badge, Button, Card, EmptyState, Field, Input, Modal, SearchInput, Select, SortableTh, tdClass, thClass } from "@/components/ui";
 import { Pagination } from "@/components/admin/pagination";
 import { useToast } from "@/hooks/use-toast";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { createAdvisor, getAdvisors, updateAdvisor, type AdvisorRecord, type PagedResponse } from "@/services/admin-api";
 import { useTable } from "@/hooks/use-table";
 
@@ -19,8 +20,6 @@ export default function AdvisorsPage() {
   const [debouncedDepartment, setDebouncedDepartment] = useState("");
   const [activeFilter, setActiveFilter] = useState("all");
   const [result, setResult] = useState<PagedResponse<AdvisorRecord> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [addOpen, setAddOpen] = useState(false);
@@ -49,30 +48,19 @@ export default function AdvisorsPage() {
     return () => window.clearTimeout(timer);
   }, [table.query, department]);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-
-    void getAdvisors({
+  const { loading, error } = useRemoteRequest(
+    isActive => getAdvisors({
       page,
       pageSize: PAGE_SIZE,
       search: debouncedSearch || undefined,
       department: debouncedDepartment || undefined,
       isActive: activeFilter === "all" ? undefined : activeFilter === "active",
       sortDir: table.direction,
-    }).then((response) => {
-      if (active) setResult(response);
-    }).catch((requestError: unknown) => {
-      if (active) setError(requestError instanceof Error ? requestError.message : "Could not load advisors.");
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [page, debouncedSearch, debouncedDepartment, activeFilter, table.direction, reloadKey]);
+    }).then(response => {
+      if (isActive()) setResult(response);
+    }),
+    [page, debouncedSearch, debouncedDepartment, activeFilter, table.direction, reloadKey],
+  );
 
   const rows = result?.items ?? [];
 

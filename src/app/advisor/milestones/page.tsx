@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CalendarCheck, CalendarClock, CircleCheck, Plus, RotateCcw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
 import { MilestoneAvlIndex, milestoneKey } from "@/lib/milestone-avl-index";
 import { orderByDateAsc } from "@/lib/priority-queue";
 import { cn, daysUntil, formatDate } from "@/lib/utils";
@@ -27,8 +28,6 @@ export default function AdvisorMilestonesPage() {
   const [groupFilter, setGroupFilter] = useState("all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [open, setOpen] = useState(false);
@@ -43,33 +42,24 @@ export default function AdvisorMilestonesPage() {
   const [reqBusy, setReqBusy] = useState(false);
   const [reqError, setReqError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void Promise.all([
-      getAdvisorGroups(),
-      getAdvisorDeadlineRequests().catch(() => [] as DeadlineChangeRequestRecord[]),
-    ])
-      .then(async ([groupRows, reqRows]) => {
-        const milestoneLists = await Promise.all(
-          groupRows.map(g => getAdvisorGroupMilestones(g.groupId).catch(() => [] as MilestoneRecord[])),
-        );
-        if (!active) return;
-        setGroups(groupRows);
-        setMilestones(milestoneLists.flat());
-        setDeadlineRequests(reqRows);
-      })
-      .catch(reason => {
-        if (active) setError(reason instanceof Error ? reason.message : "Could not load milestones.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, [reloadKey]);
+  const { loading, error } = useRemoteRequest(
+    async isActive => {
+      const [groupRows, reqRows] = await Promise.all([
+        getAdvisorGroups(),
+        getAdvisorDeadlineRequests(),
+      ]);
+      const milestoneLists = await Promise.all(
+        groupRows.map(g => getAdvisorGroupMilestones(g.groupId)),
+      );
+      if (!isActive()) return;
+      setGroups(groupRows);
+      setMilestones(milestoneLists.flat());
+      setDeadlineRequests(reqRows);
+    },
+    [reloadKey],
+  );
 
-  // DSA: AVL tree for O(log n + k) due-date range queries + MinHeap for urgency ordering.
+  // Filter milestones by due date and keep the most urgent items first.
   const milestoneIndex = useMemo(
     () => new MilestoneAvlIndex(milestones, m => milestoneKey(m.dueDate, m.id)),
     [milestones],
@@ -160,7 +150,7 @@ export default function AdvisorMilestonesPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="font-display text-[26px] font-semibold tracking-tight text-ink">Milestones</h2>
-          <p className="mt-1 text-sm text-ink-soft">Checkpoints for your assigned groups, indexed by AVL range and ordered by Min-Heap.</p>
+          <p className="mt-1 text-sm text-ink-soft">Checkpoints for your assigned groups, ordered by due date.</p>
         </div>
         <Button onClick={openModal} disabled={groups.filter(g => g.projectId).length === 0}>
           <Plus className="h-4 w-4" /> Add milestone
@@ -202,7 +192,7 @@ export default function AdvisorMilestonesPage() {
 
       {!loading && !error ? (
         <Card>
-          <CardHeader title={`${visibleMilestones.length} milestone${visibleMilestones.length === 1 ? "" : "s"}`} subtitle="Priority-ordered by due date" />
+          <CardHeader title={`${visibleMilestones.length} milestone${visibleMilestones.length === 1 ? "" : "s"}`} subtitle="Ordered by due date" />
           <ul className="divide-y divide-line/70">
             {visibleMilestones.length === 0 ? (
               <li className="p-6">
@@ -256,7 +246,9 @@ export default function AdvisorMilestonesPage() {
 
       <Card>
         <CardHeader title="My deadline change requests" subtitle="Requests sent to coordinator for official milestone adjustments" />
-        {deadlineRequests.length === 0 ? (
+        {error ? (
+          <p role="alert" className="p-6 text-sm text-red-700">Deadline requests are unavailable.</p>
+        ) : deadlineRequests.length === 0 ? (
           <div className="p-6">
             <EmptyState icon={<CalendarClock className="h-5 w-5" />} title="No deadline requests" body="Use Request change on an open milestone to ask for an official date change." />
           </div>

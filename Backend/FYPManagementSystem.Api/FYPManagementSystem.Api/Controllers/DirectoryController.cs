@@ -158,7 +158,7 @@ public sealed class DirectoryController : ControllerBase
             return Conflict(new ProblemDetails
             {
                 Title = "Email already exists",
-                Detail = "A user account with this email already exists in the application database.",
+                Detail = "A portal account with this email already exists.",
                 Status = StatusCodes.Status409Conflict
             });
         }
@@ -206,24 +206,26 @@ public sealed class DirectoryController : ControllerBase
             Department = department
         };
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        _dbContext.Users.Add(user);
-        _dbContext.Students.Add(student);
-        _dbContext.AuditLogs.Add(new AuditLog
-        {
-            Id = Guid.NewGuid(),
-            ActorUserId = TryGetCurrentUserId(),
-            Action = "Created student",
-            EntityType = "Student",
-            EntityId = student.Id,
-            Details = $"Created student {fullName} ({registrationNumber}) in {department}.",
-            CreatedAt = now
-        });
-
         try
         {
+            await using var transaction = _dbContext.Database.CurrentTransaction is null
+                ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+            _dbContext.Users.Add(user);
+            _dbContext.Students.Add(student);
+            _dbContext.AuditLogs.Add(new AuditLog
+            {
+                Id = Guid.NewGuid(),
+                ActorUserId = TryGetCurrentUserId(),
+                Action = "Created student",
+                EntityType = "Student",
+                EntityId = student.Id,
+                Details = $"Created student {fullName} ({registrationNumber}) in {department}.",
+                CreatedAt = now
+            });
+
             await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
@@ -289,6 +291,9 @@ public sealed class DirectoryController : ControllerBase
             });
         }
 
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         var now = DateTimeOffset.UtcNow;
         student.User.FullName = fullName;
         student.User.IsActive = request.IsActive;
@@ -303,13 +308,14 @@ public sealed class DirectoryController : ControllerBase
             Action = "Updated student",
             EntityType = "Student",
             EntityId = student.Id,
-            Details = $"Updated student {fullName} ({registrationNumber}), active={request.IsActive}.",
+            Details = $"Updated student {fullName} ({registrationNumber}): {(request.IsActive ? "active" : "inactive")}.",
             CreatedAt = now
         });
 
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
@@ -450,7 +456,7 @@ public sealed class DirectoryController : ControllerBase
             return Conflict(new ProblemDetails
             {
                 Title = "Email already exists",
-                Detail = "A user account with this email already exists in the application database.",
+                Detail = "A portal account with this email already exists.",
                 Status = StatusCodes.Status409Conflict
             });
         }
@@ -485,24 +491,26 @@ public sealed class DirectoryController : ControllerBase
             Designation = designation
         };
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        _dbContext.Users.Add(user);
-        _dbContext.Advisors.Add(advisor);
-        _dbContext.AuditLogs.Add(new AuditLog
-        {
-            Id = Guid.NewGuid(),
-            ActorUserId = TryGetCurrentUserId(),
-            Action = "Created advisor",
-            EntityType = "Advisor",
-            EntityId = advisor.Id,
-            Details = $"Created advisor {fullName} ({designation}, {department}).",
-            CreatedAt = now
-        });
-
         try
         {
+            await using var transaction = _dbContext.Database.CurrentTransaction is null
+                ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+            _dbContext.Users.Add(user);
+            _dbContext.Advisors.Add(advisor);
+            _dbContext.AuditLogs.Add(new AuditLog
+            {
+                Id = Guid.NewGuid(),
+                ActorUserId = TryGetCurrentUserId(),
+                Action = "Created advisor",
+                EntityType = "Advisor",
+                EntityId = advisor.Id,
+                Details = $"Created advisor {fullName} ({designation}, {department}).",
+                CreatedAt = now
+            });
+
             await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
@@ -571,6 +579,9 @@ public sealed class DirectoryController : ControllerBase
             }
         }
 
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         var now = DateTimeOffset.UtcNow;
         advisor.User.FullName = fullName;
         advisor.User.IsActive = request.IsActive;
@@ -585,11 +596,24 @@ public sealed class DirectoryController : ControllerBase
             Action = "Updated advisor",
             EntityType = "Advisor",
             EntityId = advisor.Id,
-            Details = $"Updated advisor {fullName} ({designation}, {department}), active={request.IsActive}.",
+            Details = $"Updated advisor {fullName} ({designation}, {department}): {(request.IsActive ? "active" : "inactive")}.",
             CreatedAt = now
         });
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Advisor update conflicts with existing record",
+                Detail = "The advisor profile could not be updated because of a conflicting record.",
+                Status = StatusCodes.Status409Conflict
+            });
+        }
 
         return Ok(new AdvisorListItemDto(advisor.Id, advisor.User.FullName, advisor.User.Email, advisor.Department, advisor.Designation, advisor.User.IsActive));
     }
@@ -661,7 +685,7 @@ public sealed class DirectoryController : ControllerBase
             validationError = new BadRequestObjectResult(new ProblemDetails
             {
                 Title = "Invalid search value",
-                Detail = $"Search must not exceed {MaximumSearchLength} characters.",
+                Detail = $"Search must be {MaximumSearchLength} characters or fewer.",
                 Status = StatusCodes.Status400BadRequest
             });
 

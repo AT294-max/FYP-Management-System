@@ -123,7 +123,7 @@ public sealed class AdminReadController : ControllerBase
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid group size limits",
-                Detail = "MinGroupSize must be >= 1 and MaxGroupSize must be between MinGroupSize and 10.",
+                Detail = "The minimum group size must be at least 1, and the maximum must be between the minimum and 10.",
                 Status = StatusCodes.Status400BadRequest
             });
         }
@@ -145,7 +145,7 @@ public sealed class AdminReadController : ControllerBase
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid session status",
-                Detail = "Status must be Active, Upcoming, or Archived.",
+                Detail = "Choose Active, Upcoming, or Archived.",
                 Status = StatusCodes.Status400BadRequest
             });
         }
@@ -218,7 +218,7 @@ public sealed class AdminReadController : ControllerBase
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid group size limits",
-                Detail = "MinGroupSize must be >= 1 and MaxGroupSize must be between MinGroupSize and 10.",
+                Detail = "The minimum group size must be at least 1, and the maximum must be between the minimum and 10.",
                 Status = StatusCodes.Status400BadRequest
             });
         }
@@ -247,7 +247,7 @@ public sealed class AdminReadController : ControllerBase
             Action = "Updated academic session rules",
             EntityType = "AcademicSession",
             EntityId = session.Id,
-            Details = $"Updated {session.Name}: status={status}, groupSize={session.MinGroupSize}-{session.MaxGroupSize}.",
+            Details = $"Updated {session.Name}: status {status}, group size {session.MinGroupSize}–{session.MaxGroupSize}.",
             CreatedAt = DateTimeOffset.UtcNow
         });
 
@@ -308,7 +308,7 @@ public sealed class AdminReadController : ControllerBase
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid filter",
-                Detail = "Search must be at most 100 characters and role at most 20 characters.",
+                Detail = "Search must be 100 characters or fewer, and role must be 20 characters or fewer.",
                 Status = StatusCodes.Status400BadRequest
             });
         }
@@ -413,7 +413,7 @@ public sealed class AdminReadController : ControllerBase
                 return BadRequest(new ProblemDetails
                 {
                     Title = "Invalid status filter",
-                    Detail = "Status must not exceed 30 characters.",
+                    Detail = "Status must be 30 characters or fewer.",
                     Status = StatusCodes.Status400BadRequest
                 });
             }

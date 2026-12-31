@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useRemoteRequest } from "@/hooks/use-remote-request";
+import { formatFormationMethod } from "@/lib/utils";
 import Link from "next/link";
 import { Check, Lightbulb, MailPlus, Users, X } from "lucide-react";
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Input, StatusBadge } from "@/components/ui";
@@ -19,29 +21,22 @@ export default function MyGroupPage() {
   const { toast } = useToast();
   const [groups, setGroups] = useState<GroupWorkflow[]>([]);
   const [invitations, setInvitations] = useState<InvitationsOverview>({ received: [], sent: [] });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [inviteRegByGroup, setInviteRegByGroup] = useState<Record<string, string>>({});
   const [invitingGroupId, setInvitingGroupId] = useState<string | null>(null);
   const [respondingId, setRespondingId] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true); setError(null);
-    void Promise.all([
+  const { loading, error } = useRemoteRequest(
+    isActive => Promise.all([
       getMyGroups(),
-      getStudentInvitations().catch(() => ({ received: [], sent: [] }) as InvitationsOverview),
-    ])
-      .then(([rows, inv]) => {
-        if (!active) return;
-        setGroups(rows);
-        setInvitations(inv);
-      })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "Could not load your group records."); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [reloadKey]);
+      getStudentInvitations(),
+    ]).then(([rows, inv]) => {
+      if (!isActive()) return;
+      setGroups(rows);
+      setInvitations(inv);
+    }),
+    [reloadKey],
+  );
 
   const handleInvite = async (groupId: string) => {
     const reg = (inviteRegByGroup[groupId] ?? "").trim();
@@ -142,7 +137,7 @@ export default function MyGroupPage() {
           />
         </Card>
       ) : null}
-      {activeGroups.map(group => (
+      {!error && activeGroups.map(group => (
         <Card key={group.id}>
           <CardHeader
             title={group.projectTitle ?? "Project not specified"}
@@ -155,8 +150,8 @@ export default function MyGroupPage() {
             }
           />
           <div className="px-5 py-5">
-            <p className="whitespace-pre-line text-sm text-ink-soft">{group.projectDescription ?? "No project description recorded."}</p>
-            <p className="mt-3 whitespace-pre-line text-sm text-ink-soft">{group.projectObjectives ?? "No objectives recorded."}</p>
+            <p className="whitespace-pre-line text-sm text-ink-soft">{group.projectDescription ?? "No project description provided."}</p>
+            <p className="mt-3 whitespace-pre-line text-sm text-ink-soft">{group.projectObjectives ?? "No objectives provided."}</p>
             <h3 className="mt-5 text-xs font-bold uppercase text-stone-500">Members ({group.members.length})</h3>
             <div className="mt-3 flex flex-wrap gap-3">
               {group.members.map(member => (
@@ -189,7 +184,7 @@ export default function MyGroupPage() {
           </div>
         </Card>
       ))}
-      {proposals.length ? (
+      {!error && proposals.length ? (
         <div className="space-y-3">
           <h3 className="font-display text-lg font-semibold">Proposals</h3>
           {proposals.map(proposal => (
@@ -197,7 +192,7 @@ export default function MyGroupPage() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-semibold text-ink">{proposal.projectTitle ?? "Project proposal"}</p>
-                  <p className="mt-1 text-xs text-ink-soft">{proposal.academicSessionName} · {proposal.formationMethod}</p>
+                  <p className="mt-1 text-xs text-ink-soft">{proposal.academicSessionName} · {formatFormationMethod(proposal.formationMethod)}</p>
                 </div>
                 <StatusBadge status={proposal.status.toLowerCase()} />
               </div>
@@ -206,7 +201,7 @@ export default function MyGroupPage() {
                   <Badge key={member.studentId} tone="stone">{member.fullName} · {member.registrationNumber}</Badge>
                 ))}
               </div>
-              {proposal.status === "PendingApproval" ? (
+              {proposal.status === "Pending" ? (
                 <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line/70 pt-3">
                   <Input
                     value={inviteRegByGroup[proposal.id] ?? ""}
